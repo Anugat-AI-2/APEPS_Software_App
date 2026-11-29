@@ -767,7 +767,6 @@ class _WebViewPageState extends State<WebViewPage> {
           try {
             if ('$fcmToken' !== 'null' && '$fcmToken' !== '') {
               localStorage.setItem('apeps_flutter_fcm_token', '$fcmToken');
-              localStorage.setItem('ssb_flutter_fcm_token', '$fcmToken');
             }
             localStorage.setItem('is_flutter_wrapper', 'true');
             if (typeof window.registerFlutterFCMToken === 'function' && '$fcmToken' !== 'null') {

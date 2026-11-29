@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deployment-ssbapp-${{ github.ref }}
+  group: deployment-apeps-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
       - name: Upload Web Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ssbapp-web-dist
+          name: apeps-web-dist
           path: build/web/
           retention-days: 7
 
