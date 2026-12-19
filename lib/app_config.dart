@@ -3,7 +3,7 @@
 class AppConfig {
   /// Toggle this to:
   /// - `true` to load the local development server (http://localhost:5177)
-  /// - `false` to load production (https://hiralal-dev.anugatai.com)
+  /// - `false` to load production (https://hiralal.anugatai.com)
   static const bool useLocalUrl = false;
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -34,17 +34,16 @@ class AppConfig {
   static String get webUrl => useLocalUrl ? devWebUrl : prodWebUrl;
 
   /// Returns whether a given URL belongs to our app domains (local or production).
-  /// Used to automatically close authentication/payment modal bottom sheets on redirect.
+  /// Used to distinguish in-app routes from external links (including bare anugatai.com).
   static bool isAppDomain(String? url) {
     if (url == null || url.isEmpty) return false;
     final uri = Uri.tryParse(url);
     final host = uri?.host.toLowerCase() ?? '';
-    return host == 'localhost' ||
+    final activeHost = Uri.tryParse(webUrl)?.host.toLowerCase();
+    return host == activeHost ||
+        host == 'hiralal.anugatai.com' ||
+        host == 'localhost' ||
         host == '10.0.2.2' ||
-        host == '127.0.0.1' ||
-        host.contains('anugatai.com') ||
-        host.contains('hiralal.com') ||
-        url.contains('localhost:5173') ||
-        url.contains('localhost:5177');
+        host == '127.0.0.1';
   }
 }

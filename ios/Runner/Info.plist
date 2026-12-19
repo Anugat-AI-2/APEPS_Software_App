@@ -23,6 +23,8 @@
 		<string>APEPS needs camera access to allow you to record videos for your preparation.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>APEPS needs microphone access for your speech and training sessions.</string>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>APEPS needs your location to verify field visits and tag site locations.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>APEPS needs access to your gallery to upload assignments and documents.</string>
 		<key>NSPhotoLibraryAddUsageDescription</key>

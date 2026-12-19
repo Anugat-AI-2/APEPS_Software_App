@@ -184,13 +184,21 @@ class WebViewPage extends StatefulWidget {
   State<WebViewPage> createState() => _WebViewPageState();
 }
 
-class _WebViewPageState extends State<WebViewPage> {
+class _WebViewPageState extends State<WebViewPage> with WidgetsBindingObserver {
+  static const MethodChannel _locationChannel = MethodChannel('com.hiralal.apeps/location');
+  static const Duration _locationPromptCooldown = Duration(seconds: 2);
+
   InAppWebViewController? webViewController;
   PullToRefreshController? pullToRefreshController;
   double progress = 0;
   String? fcmToken;
   bool isConnected = true;
   late StreamSubscription<List<ConnectivityResult>> connectivitySubscription;
+  Future<void>? _startupPermissionsFuture;
+  Future<Map<String, dynamic>>? _activeLocationCheck;
+  Completer<void>? _resumeCompleter;
+  bool _sawAppPauseForSettings = false;
+  DateTime? _lastLocationPromptDismissedAt;
 
   final String initialUrl = AppConfig.webUrl;
   String? pendingNotificationUrl;
@@ -198,9 +206,10 @@ class _WebViewPageState extends State<WebViewPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     debugPrint("🌐 [AppConfig] Active Web URL: ${AppConfig.webUrl} (Local dev: ${AppConfig.useLocalUrl})");
     _checkConnectivity();
-    _requestPermissions();
+    _startupPermissionsFuture = _requestPermissions();
     _setupFCM();
     _handleInitialMessage();
     _initPullToRefresh();
@@ -307,8 +316,29 @@ class _WebViewPageState extends State<WebViewPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    final completer = _resumeCompleter;
+    _resumeCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
     connectivitySubscription.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_resumeCompleter == null) return;
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      _sawAppPauseForSettings = true;
+    } else if (state == AppLifecycleState.resumed && _sawAppPauseForSettings) {
+      _sawAppPauseForSettings = false;
+      final completer = _resumeCompleter;
+      _resumeCompleter = null;
+      if (completer != null && !completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 
   Future<void> _checkConnectivity() async {
@@ -440,8 +470,237 @@ class _WebViewPageState extends State<WebViewPage> {
 
   Future<void> _requestPermissions() async {
     if (Platform.isAndroid || Platform.isIOS) {
-      await [Permission.camera, Permission.microphone, Permission.notification].request();
+      try {
+        await [
+          Permission.camera,
+          Permission.microphone,
+          Permission.notification,
+          Permission.locationWhenInUse,
+        ].request();
+      } catch (e) {
+        debugPrint("Startup permission request error: $e");
+      }
     }
+  }
+
+  bool _isInLocationPromptCooldown() {
+    final lastDismissed = _lastLocationPromptDismissedAt;
+    if (lastDismissed == null) return false;
+    return DateTime.now().difference(lastDismissed) < _locationPromptCooldown;
+  }
+
+  void _markLocationPromptDismissed() {
+    _lastLocationPromptDismissedAt = DateTime.now();
+  }
+
+  Future<bool> _openLocationSettings() async {
+    if (Platform.isAndroid) {
+      try {
+        final bool? opened = await _locationChannel.invokeMethod<bool>('openLocationSettings');
+        if (opened == true) return true;
+      } catch (e) {
+        debugPrint("Error opening location settings: $e");
+      }
+    }
+    return await openAppSettings();
+  }
+
+  Future<void> _openSettingsAndWaitForResume(Future<bool> Function() openAction) async {
+    final completer = Completer<void>();
+    _resumeCompleter = completer;
+    _sawAppPauseForSettings = false;
+    bool opened = false;
+    try {
+      opened = await openAction();
+    } catch (e) {
+      debugPrint("Error opening settings: $e");
+      opened = false;
+    }
+    if (!opened) {
+      if (identical(_resumeCompleter, completer)) {
+        _resumeCompleter = null;
+        _sawAppPauseForSettings = false;
+      }
+      return;
+    }
+    await completer.future.timeout(
+      const Duration(seconds: 120),
+      onTimeout: () {},
+    );
+    if (identical(_resumeCompleter, completer)) {
+      _resumeCompleter = null;
+      _sawAppPauseForSettings = false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _ensureLocationReady() {
+    final activeCheck = _activeLocationCheck;
+    if (activeCheck != null) return activeCheck;
+    final check = _runLocationCheck();
+    _activeLocationCheck = check;
+    check.whenComplete(() {
+      if (identical(_activeLocationCheck, check)) {
+        _activeLocationCheck = null;
+      }
+    });
+    return check;
+  }
+
+  Future<Map<String, dynamic>> _runLocationCheck() async {
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      return {
+        'ready': true,
+        'granted': true,
+        'serviceEnabled': true,
+        'permanentlyDenied': false,
+      };
+    }
+
+    final startupFuture = _startupPermissionsFuture;
+    if (startupFuture != null) {
+      try {
+        await startupFuture;
+      } catch (_) {}
+    }
+
+    PermissionStatus status = await Permission.locationWhenInUse.status;
+    bool isGranted = status.isGranted || status.isLimited;
+
+    if (!isGranted) {
+      if (_isInLocationPromptCooldown()) {
+        return {
+          'ready': false,
+          'granted': false,
+          'serviceEnabled': false,
+          'permanentlyDenied': status.isPermanentlyDenied,
+        };
+      }
+
+      if (!status.isPermanentlyDenied) {
+        try {
+          status = await Permission.locationWhenInUse.request();
+        } catch (e) {
+          debugPrint("Location permission request error: $e");
+          status = await Permission.locationWhenInUse.status;
+        }
+        isGranted = status.isGranted || status.isLimited;
+      }
+
+      if (!isGranted) {
+        if (status.isPermanentlyDenied && mounted) {
+          final bool? shouldOpenSettings = await _showLocationPermissionPrompt();
+          if (shouldOpenSettings == true) {
+            await _openSettingsAndWaitForResume(openAppSettings);
+            status = await Permission.locationWhenInUse.status;
+            isGranted = status.isGranted || status.isLimited;
+          }
+        }
+        if (!isGranted) {
+          _markLocationPromptDismissed();
+          return {
+            'ready': false,
+            'granted': false,
+            'serviceEnabled': false,
+            'permanentlyDenied': status.isPermanentlyDenied,
+          };
+        }
+      }
+    }
+
+    ServiceStatus serviceStatus;
+    try {
+      serviceStatus = await Permission.locationWhenInUse.serviceStatus;
+    } catch (e) {
+      debugPrint("Location service status check error: $e");
+      serviceStatus = ServiceStatus.enabled;
+    }
+
+    if (serviceStatus == ServiceStatus.disabled) {
+      if (!_isInLocationPromptCooldown() && mounted) {
+        final bool? shouldTurnOn = await _showLocationServicePrompt();
+        if (shouldTurnOn == true && Platform.isAndroid) {
+          await _openSettingsAndWaitForResume(_openLocationSettings);
+          try {
+            serviceStatus = await Permission.locationWhenInUse.serviceStatus;
+          } catch (_) {
+            serviceStatus = ServiceStatus.enabled;
+          }
+        }
+      }
+
+      if (serviceStatus == ServiceStatus.disabled) {
+        _markLocationPromptDismissed();
+        return {
+          'ready': false,
+          'granted': true,
+          'serviceEnabled': false,
+          'permanentlyDenied': false,
+        };
+      }
+    }
+
+    return {
+      'ready': true,
+      'granted': true,
+      'serviceEnabled': true,
+      'permanentlyDenied': false,
+    };
+  }
+
+  Future<bool?> _showLocationPermissionPrompt() {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text("Location Permission Needed"),
+        content: const Text(
+          "Location access is blocked for APEPS. Please enable precise location in Settings to continue.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text("Open Settings"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool?> _showLocationServicePrompt() {
+    final bool isAndroid = Platform.isAndroid;
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text("Turn On Location"),
+        content: Text(
+          isAndroid
+              ? "Your device's location (GPS) is turned off. Please turn it on to continue."
+              : "Location Services are turned off. Please turn them on in Settings > Privacy & Security > Location Services to continue.",
+        ),
+        actions: isAndroid
+            ? [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text("Cancel"),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text("Turn On Location"),
+                ),
+              ]
+            : [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text("OK"),
+                ),
+              ],
+      ),
+    );
   }
 
   // Google blocks its OAuth consent screen inside embedded WebViews, so the
@@ -537,6 +796,112 @@ class _WebViewPageState extends State<WebViewPage> {
     );
   }
 
+  bool _isSpecialInlineScheme(String scheme) {
+    return scheme == 'about' ||
+        scheme == 'data' ||
+        scheme == 'blob' ||
+        scheme == 'javascript';
+  }
+
+  bool _isDownloadUrl(Uri uri) {
+    final path = uri.path.toLowerCase();
+    const downloadExtensions = [
+      '.pdf',
+      '.doc',
+      '.docx',
+      '.xls',
+      '.xlsx',
+      '.csv',
+      '.ppt',
+      '.pptx',
+      '.zip',
+    ];
+    if (downloadExtensions.any(path.endsWith)) {
+      return true;
+    }
+    for (final entry in uri.queryParameters.entries) {
+      final key = entry.key.toLowerCase();
+      final value = entry.value.toLowerCase();
+      if (key == 'response-content-disposition' && value.contains('attachment')) {
+        return true;
+      }
+      if (key == 'download' && (value == '1' || value == 'true')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _shouldOpenExternally(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    if (_isSpecialInlineScheme(scheme)) return false;
+    if (scheme != 'http' && scheme != 'https') return true;
+    if (uri.toString().contains('external_pay=true')) return true;
+    if (_isDownloadUrl(uri)) return true;
+    return !AppConfig.isAppDomain(uri.toString());
+  }
+
+  Future<bool> _openExternalUrl(Uri rawUri) async {
+    final raw = rawUri.toString().trim();
+    if (raw.isEmpty) return false;
+    final uri = rawUri.hasScheme
+        ? rawUri
+        : Uri.parse('${AppConfig.webUrl}${raw.startsWith('/') ? raw : '/$raw'}');
+
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (launched) return true;
+    } catch (e) {
+      debugPrint("External launch error for $uri: $e");
+    }
+
+    if (uri.scheme.toLowerCase() == 'intent') {
+      final match = RegExp(r'S\.browser_fallback_url=([^;]+)').firstMatch(raw);
+      if (match != null) {
+        final fallback = Uri.tryParse(Uri.decodeComponent(match.group(1)!));
+        if (fallback != null) {
+          try {
+            if (await launchUrl(fallback, mode: LaunchMode.externalApplication)) {
+              return true;
+            }
+          } catch (_) {}
+        }
+      }
+    }
+
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.platformDefault);
+      if (launched) return true;
+    } catch (e) {
+      debugPrint("Fallback launch error for $uri: $e");
+    }
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Could not open link.")),
+      );
+    }
+    return false;
+  }
+
+  Future<void> _handleOpenUrl(String rawUrl) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null) return;
+    final uri = parsed.hasScheme
+        ? parsed
+        : Uri.tryParse('${AppConfig.webUrl}${trimmed.startsWith('/') ? trimmed : '/$trimmed'}');
+    if (uri == null) return;
+    if (_isSpecialInlineScheme(uri.scheme.toLowerCase())) return;
+
+    if (_shouldOpenExternally(uri)) {
+      await _openExternalUrl(uri);
+    } else {
+      webViewController?.loadUrl(urlRequest: URLRequest(url: WebUri(uri.toString())));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -577,15 +942,26 @@ class _WebViewPageState extends State<WebViewPage> {
                 ),
                 pullToRefreshController: pullToRefreshController,
                 shouldOverrideUrlLoading: (controller, navigationAction) async {
-                  var uri = navigationAction.request.url;
-                  if (uri != null && uri.toString().contains("external_pay=true")) {
-                    debugPrint("🔗 External payment detected, launching system browser: $uri");
-                    if (await canLaunchUrl(Uri.parse(uri.toString()))) {
-                      await launchUrl(Uri.parse(uri.toString()), mode: LaunchMode.externalApplication);
-                    }
+                  if (!navigationAction.isForMainFrame) {
+                    return NavigationActionPolicy.ALLOW;
+                  }
+                  final webUri = navigationAction.request.url;
+                  if (webUri == null) return NavigationActionPolicy.ALLOW;
+                  final uri = Uri.tryParse(webUri.toString());
+                  if (uri == null) return NavigationActionPolicy.ALLOW;
+                  if (_shouldOpenExternally(uri)) {
+                    debugPrint("🔗 External link detected, launching externally: $uri");
+                    await _openExternalUrl(uri);
                     return NavigationActionPolicy.CANCEL;
                   }
                   return NavigationActionPolicy.ALLOW;
+                },
+                onDownloadStartRequest: (controller, downloadStartRequest) async {
+                  final uri = Uri.tryParse(downloadStartRequest.url.toString());
+                  if (uri != null) {
+                    debugPrint("⬇️ Download detected, opening externally: $uri");
+                    await _openExternalUrl(uri);
+                  }
                 },
                 onWebViewCreated: (controller) {
                   webViewController = controller;
@@ -654,6 +1030,20 @@ class _WebViewPageState extends State<WebViewPage> {
                       return {'success': true};
                     },
                   );
+                  controller.addJavaScriptHandler(
+                    handlerName: 'ensureLocationReady',
+                    callback: (args) async {
+                      return await _ensureLocationReady();
+                    },
+                  );
+                  controller.addJavaScriptHandler(
+                    handlerName: 'openUrl',
+                    callback: (args) async {
+                      final rawUrl = args.isNotEmpty ? args.first?.toString() ?? '' : '';
+                      await _handleOpenUrl(rawUrl);
+                      return {'success': true};
+                    },
+                  );
                 },
                 onLoadStart: (controller, url) {
                   setState(() {
@@ -690,7 +1080,12 @@ class _WebViewPageState extends State<WebViewPage> {
                   });
                 },
                 onCreateWindow: (controller, createWindowAction) async {
-                  _showPopupDialog(createWindowAction.request.url);
+                  final rawUrl = createWindowAction.request.url?.toString();
+                  if (rawUrl != null && rawUrl.isNotEmpty && rawUrl != 'about:blank') {
+                    await _handleOpenUrl(rawUrl);
+                    return false;
+                  }
+                  _showPopupDialog(windowId: createWindowAction.windowId);
                   return true;
                 },
                 onScrollChanged: (controller, x, y) {
@@ -700,6 +1095,14 @@ class _WebViewPageState extends State<WebViewPage> {
                 },
                 onPermissionRequest: (controller, request) async {
                   return await _handleWebViewPermissionRequest(request);
+                },
+                onGeolocationPermissionsShowPrompt: (controller, origin) async {
+                  final result = await _ensureLocationReady();
+                  return GeolocationPermissionShowPromptResponse(
+                    origin: origin,
+                    allow: result['ready'] == true,
+                    retain: false,
+                  );
                 },
               ),
               
@@ -726,31 +1129,121 @@ class _WebViewPageState extends State<WebViewPage> {
     );
   }
 
-  void _showPopupDialog(WebUri? url) {
-    if (url == null) return;
+  void _showPopupDialog({WebUri? url, int? windowId}) {
+    bool isClosed = false;
+    WebUri? currentUrl = url;
+
+    void closeSheet(BuildContext sheetContext) {
+      if (!isClosed && Navigator.of(sheetContext).canPop()) {
+        isClosed = true;
+        Navigator.of(sheetContext).pop();
+      }
+    }
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        height: MediaQuery.of(context).size.height * 0.9,
-        decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SizedBox(
+        height: MediaQuery.of(sheetContext).size.height * 0.9,
         child: Column(
           children: [
-            Container(margin: const EdgeInsets.symmetric(vertical: 12), width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(bottom: BorderSide(color: Color(0xFFE5E7EB))),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.black87),
+                    onPressed: () => closeSheet(sheetContext),
+                    tooltip: 'Close',
+                  ),
+                  const Expanded(
+                    child: Text(
+                      'Opening Link',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.black87),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.open_in_browser, color: Colors.black87),
+                    onPressed: () async {
+                      final target = currentUrl?.toString();
+                      if (target != null && target.isNotEmpty && target != 'about:blank') {
+                        final uri = Uri.tryParse(target);
+                        if (uri != null) {
+                          closeSheet(sheetContext);
+                          await _openExternalUrl(uri);
+                        }
+                      }
+                    },
+                    tooltip: 'Open in Browser',
+                  ),
+                ],
+              ),
+            ),
             Expanded(
-              child: InAppWebView(
-                initialUrlRequest: URLRequest(url: url),
-                initialSettings: InAppWebViewSettings(
-                  javaScriptEnabled: true,
-                  userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36",
+              child: Container(
+                color: Colors.white,
+                child: InAppWebView(
+                  windowId: windowId,
+                  initialUrlRequest: url != null ? URLRequest(url: url) : null,
+                  initialSettings: InAppWebViewSettings(
+                    javaScriptEnabled: true,
+                    useShouldOverrideUrlLoading: true,
+                    useOnDownloadStart: true,
+                    userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36",
+                  ),
+                  shouldOverrideUrlLoading: (controller, navigationAction) async {
+                    if (!navigationAction.isForMainFrame) {
+                      return NavigationActionPolicy.ALLOW;
+                    }
+                    final navUrl = navigationAction.request.url;
+                    if (navUrl == null) return NavigationActionPolicy.ALLOW;
+                    final uri = Uri.tryParse(navUrl.toString());
+                    if (uri == null || _isSpecialInlineScheme(uri.scheme.toLowerCase())) {
+                      return NavigationActionPolicy.ALLOW;
+                    }
+                    currentUrl = navUrl;
+                    if (_shouldOpenExternally(uri)) {
+                      closeSheet(sheetContext);
+                      await _openExternalUrl(uri);
+                      return NavigationActionPolicy.CANCEL;
+                    }
+                    closeSheet(sheetContext);
+                    webViewController?.loadUrl(urlRequest: URLRequest(url: navUrl));
+                    return NavigationActionPolicy.CANCEL;
+                  },
+                  onDownloadStartRequest: (controller, downloadStartRequest) async {
+                    final uri = Uri.tryParse(downloadStartRequest.url.toString());
+                    if (uri != null) {
+                      closeSheet(sheetContext);
+                      await _openExternalUrl(uri);
+                    }
+                  },
+                  onLoadStop: (controller, loadedUrl) async {
+                    if (loadedUrl == null) return;
+                    currentUrl = loadedUrl;
+                    final uri = Uri.tryParse(loadedUrl.toString());
+                    if (uri == null || _isSpecialInlineScheme(uri.scheme.toLowerCase())) {
+                      return;
+                    }
+                    if (_shouldOpenExternally(uri)) {
+                      closeSheet(sheetContext);
+                      await _openExternalUrl(uri);
+                    } else if (AppConfig.isAppDomain(loadedUrl.toString())) {
+                      closeSheet(sheetContext);
+                      webViewController?.loadUrl(urlRequest: URLRequest(url: loadedUrl));
+                    }
+                  },
                 ),
-                onLoadStop: (controller, url) {
-                  if (AppConfig.isAppDomain(url.toString())) {
-                    Navigator.pop(context);
-                    webViewController?.reload();
-                  }
-                },
               ),
             ),
           ],
@@ -785,6 +1278,97 @@ class _WebViewPageState extends State<WebViewPage> {
             if (navigator.mediaDevices) {
               navigator.mediaDevices.getDisplayMedia = function() {
                 return Promise.reject(new DOMException("Screen recording is disabled for privacy and security.", "NotAllowedError"));
+              };
+            }
+            if (!window.__apepsWindowOpenWrapped) {
+              window.__apepsWindowOpenWrapped = true;
+              const origWindowOpen = window.open.bind(window);
+              window.open = function(url, target, features) {
+                const rawUrl = url == null ? '' : String(url).trim();
+                const isNewTab = !target || target === '_blank';
+                if (isNewTab && rawUrl && rawUrl !== 'about:blank') {
+                  try {
+                    const resolved = new URL(rawUrl, window.location.href).href;
+                    if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+                      window.flutter_inappwebview.callHandler('openUrl', resolved);
+                      return null;
+                    }
+                  } catch (e) {}
+                }
+                return origWindowOpen(url, target, features);
+              };
+            }
+            if (navigator.geolocation && !window.__apepsGeolocationWrapped) {
+              window.__apepsGeolocationWrapped = true;
+              const origGetCurrentPosition = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
+              const origWatchPosition = navigator.geolocation.watchPosition.bind(navigator.geolocation);
+              const origClearWatch = navigator.geolocation.clearWatch.bind(navigator.geolocation);
+              let nextWatchId = 100000;
+              const pendingWatches = new Map();
+
+              const buildGeoError = function(res) {
+                const denied = res && !res.granted;
+                return {
+                  code: denied ? 1 : 2,
+                  message: denied ? 'Location permission is required.' : 'Location is turned off on your device.',
+                  PERMISSION_DENIED: 1,
+                  POSITION_UNAVAILABLE: 2,
+                  TIMEOUT: 3,
+                };
+              };
+
+              const checkNativeLocation = function() {
+                if (window.flutter_inappwebview && typeof window.flutter_inappwebview.callHandler === 'function') {
+                  return window.flutter_inappwebview.callHandler('ensureLocationReady');
+                }
+                return Promise.resolve({ ready: true, granted: true, serviceEnabled: true });
+              };
+
+              navigator.geolocation.getCurrentPosition = function(success, error, options) {
+                checkNativeLocation().then(function(res) {
+                  if (res && res.ready) {
+                    origGetCurrentPosition(success, error, options);
+                  } else if (typeof error === 'function') {
+                    error(buildGeoError(res));
+                  }
+                }).catch(function() {
+                  origGetCurrentPosition(success, error, options);
+                });
+              };
+
+              navigator.geolocation.watchPosition = function(success, error, options) {
+                const fakeId = nextWatchId++;
+                const entry = { cancelled: false, realId: null };
+                pendingWatches.set(fakeId, entry);
+                checkNativeLocation().then(function(res) {
+                  if (entry.cancelled) return;
+                  if (res && res.ready) {
+                    entry.realId = origWatchPosition(success, error, options);
+                  } else {
+                    pendingWatches.delete(fakeId);
+                    if (typeof error === 'function') {
+                      error(buildGeoError(res));
+                    }
+                  }
+                }).catch(function() {
+                  if (!entry.cancelled) {
+                    entry.realId = origWatchPosition(success, error, options);
+                  }
+                });
+                return fakeId;
+              };
+
+              navigator.geolocation.clearWatch = function(id) {
+                const entry = pendingWatches.get(id);
+                if (entry) {
+                  entry.cancelled = true;
+                  if (entry.realId !== null) {
+                    origClearWatch(entry.realId);
+                  }
+                  pendingWatches.delete(id);
+                  return;
+                }
+                origClearWatch(id);
               };
             }
           } catch(e) { console.error('App bridge error:', e); }
