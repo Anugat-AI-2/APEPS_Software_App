@@ -1,0 +1,157 @@
+import 'package:flutter/material.dart';
+
+import '../components.dart';
+import '../lead_widgets.dart';
+import '../sample_data.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'help_page.dart';
+
+/// Every customer, with the ones waiting on you first.
+class SalesTab extends StatefulWidget {
+  const SalesTab({super.key});
+  @override
+  State<SalesTab> createState() => _SalesTabState();
+}
+
+class _SalesTabState extends State<SalesTab> {
+  final _search = TextEditingController();
+
+  /// Null shows everyone.
+  LeadStep? _step;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _clear() => setState(() {
+        _step = null;
+        _search.clear();
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    final query = _search.text.trim().toLowerCase();
+    final found = model.leads
+        .where((l) =>
+            (_step == null || l.step == _step) &&
+            '${l.customer} ${l.contact} ${l.place} ${l.machine}'
+                .toLowerCase()
+                .contains(query))
+        .toList();
+    final waiting = found.where((l) => l.need != LeadNeed.nothing).toList();
+    final moving = found.where((l) => l.need == LeadNeed.nothing).toList();
+
+    return TabPage(
+      header: Column(children: [
+        HeaderRow(
+          title: 'Sales',
+          subtitle: '${model.leads.length} customers',
+          onHelp: () => openHelp(context)),
+        const SizedBox(height: 14),
+      ]),
+      children: [
+        _Pipeline(model.leads),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          textInputAction: TextInputAction.search,
+          style: AppText.body.copyWith(color: AppColors.ink),
+          decoration: InputDecoration(
+            hintText: 'Find a customer or place',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear',
+                    onPressed: () => setState(_search.clear),
+                    icon: const Icon(Icons.close_rounded))),
+        ),
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(children: [
+            ChoicePill('All',
+                selected: _step == null,
+                onTap: () => setState(() => _step = null)),
+            for (final s in LeadStep.values) ...[
+              const SizedBox(width: 8),
+              ChoicePill(s.label,
+                  selected: _step == s, onTap: () => setState(() => _step = s)),
+            ],
+          ]),
+        ),
+        if (found.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 56),
+            child: Column(children: [
+              const IconTile(Icons.search_off_rounded, tone: Tone.grey, size: 64),
+              const SizedBox(height: 14),
+              const Text('No customers here', style: AppText.section),
+              const SizedBox(height: 4),
+              TextButton(
+                  onPressed: _clear, child: const Text('Show all customers')),
+            ]),
+          ),
+        if (waiting.isNotEmpty) ...[
+          SectionTitle('Your turn', count: waiting.length),
+          for (final l in waiting) NeedCard(l, showSteps: true),
+        ],
+        if (moving.isNotEmpty) ...[
+          const SectionTitle('Nothing to do now'),
+          for (final l in moving) NeedCard(l, showSteps: true),
+        ],
+      ],
+    );
+  }
+}
+
+/// All open business in one bar, split by how far each customer has come.
+class _Pipeline extends StatelessWidget {
+  const _Pipeline(this.leads);
+  final List<Lead> leads;
+  static const _colors = {
+    LeadStep.visit: AppColors.amber,
+    LeadStep.quotation: AppColors.blue,
+    LeadStep.payment: Color(0xFF1FA06A),
+  };
+  @override
+  Widget build(BuildContext context) {
+    int lakh(LeadStep s) =>
+        leads.where((l) => l.step == s).fold(0, (sum, l) => sum + l.lakh);
+    final total = leads.fold(0, (sum, l) => sum + l.lakh);
+    return AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Total value of your customers', style: AppText.body),
+        Text('₹${(total / 100).toStringAsFixed(2)} Cr',
+            style: AppText.display.copyWith(fontSize: 34)),
+        const SizedBox(height: 14),
+        Row(children: [
+          for (final e in _colors.entries)
+            Expanded(
+              flex: lakh(e.key),
+              child: Container(
+                height: 16,
+                margin: const EdgeInsets.only(right: 3),
+                decoration: BoxDecoration(
+                    color: e.value, borderRadius: BorderRadius.circular(6)))),
+        ]),
+        const SizedBox(height: 12),
+        Wrap(spacing: 16, runSpacing: 6, children: [
+          for (final e in _colors.entries)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.circle, size: 10, color: e.value),
+              const SizedBox(width: 6),
+              Text('At ${e.key.label.toLowerCase()}', style: AppText.meta),
+            ]),
+        ]),
+      ]),
+    );
+  }
+}
