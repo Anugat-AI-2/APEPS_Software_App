@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../compact.dart';
 import '../components.dart';
+import '../dates.dart';
 import '../lead_widgets.dart';
 import '../sample_data.dart';
 import '../theme.dart';
@@ -14,96 +16,89 @@ class CustomerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    SampleScope.of(context); // rebuild when the lead moves on
-    Widget contact(IconData icon, String label, String note) => Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: () => showNote(context, note),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .13),
-                      borderRadius: BorderRadius.circular(18)),
-                  child: Icon(icon, color: Colors.white)),
-                const SizedBox(height: 6),
-                FittedBox(
-                  child: Text(label,
-                      style: AppText.meta.copyWith(color: Colors.white))),
-              ]),
-            ),
-          ),
-        );
+    final visits =
+        SampleScope.of(context).events.where((e) => e.lead == lead).toList();
+    void soon(String what) => showNote(context, 'In the finished app this $what.');
     return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AppColors.canvas,
+        surfaceTintColor: Colors.transparent,
+        actions: [
+          HelpPill(onPressed: () => openHelp(context)),
+          const SizedBox(width: 16),
+        ],
+      ),
       body: PageBackground(
-        child: TabPage(
-          header: Column(children: [
-            Row(children: [
-              IconButton(
-                tooltip: 'Back',
-                color: Colors.white,
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.arrow_back_rounded)),
-              const Spacer(),
-              TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: Colors.white),
-                onPressed: () => openHelp(context),
-                icon: const Icon(Icons.help_outline_rounded, size: 20),
-                label: const Text('Help')),
-            ]),
-            const SizedBox(height: 6),
-            Monogram(lead.customer, size: 76),
-            const SizedBox(height: 12),
-            Text(lead.customer,
-                textAlign: TextAlign.center,
-                style: AppText.display.copyWith(color: Colors.white)),
-            Text('${lead.contact}, ${lead.place}',
-                textAlign: TextAlign.center,
-                style: AppText.body.copyWith(color: AppColors.onNavySoft)),
-            const SizedBox(height: 16),
-            Row(children: [
-              contact(Icons.call_rounded, 'Call',
-                  'In the finished app this calls ${lead.contact}.'),
-              contact(Icons.chat_rounded, 'WhatsApp',
-                  'In the finished app this opens WhatsApp.'),
-              contact(Icons.directions_rounded, 'Directions',
-                  'In the finished app this opens Google Maps.'),
-            ]),
-            const SizedBox(height: 10),
-          ]),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
-            AppCard(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  StepTrack(lead.step),
-                  const SizedBox(height: 18),
-                  const Text('What happens next', style: AppText.meta),
-                  const SizedBox(height: 2),
-                  Text(lead.next, style: AppText.section),
-                  if (lead.need != LeadNeed.nothing) ...[
-                    const SizedBox(height: 16),
-                    PrimaryButton(lead.need.label,
-                        icon: lead.need.icon,
-                        amber: true,
-                        onPressed: () => lead.need.run(context, lead)),
-                  ],
+            Row(children: [
+              const SizedBox(width: 4),
+              Monogram(lead.customer, size: 54),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(lead.customer, style: AppText.pageTitle),
+                  Text('${lead.machine}, ${lead.value}', style: AppText.body),
                 ]),
-            ),
-            const SectionTitle('Details'),
+              ),
+            ]),
+            const SizedBox(height: 16),
             AppCard(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              child: Column(children: [
-                FactRow('Place', lead.place),
-                FactRow('Machine', lead.machine),
-                FactRow('Value', lead.value),
-                if (lead.visitTime != null) FactRow('Visit', lead.visitTime!),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                StepTrack(lead.step),
+                const SizedBox(height: 12),
+                const Text('What happens next', style: AppText.meta),
+                Text(lead.next, style: AppText.title),
+                if (lead.need != LeadNeed.nothing) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.amber,
+                        foregroundColor: AppColors.ink),
+                    onPressed: () => lead.need.run(context, lead),
+                    icon: Icon(lead.need.icon, size: 20),
+                    label: Text(lead.need.label)),
+                ],
               ]),
             ),
+            const SizedBox(height: 16),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              RoundAction(Icons.call_rounded, 'Call',
+                  onTap: () => soon('calls ${lead.contact}')),
+              RoundAction(Icons.chat_rounded, 'WhatsApp',
+                  onTap: () => soon('opens WhatsApp')),
+              RoundAction(Icons.directions_rounded, 'Directions',
+                  onTap: () => soon('opens Google Maps')),
+              RoundAction(Icons.event_rounded, 'Book visit',
+                  onTap: () => showBookVisit(context, lead)),
+            ]),
+            if (visits.isNotEmpty) ...[
+              const GroupTitle('Visits'),
+              RowGroup(indent: 66, children: [
+                for (final v in visits)
+                  CompactRow(
+                    leading: IconTile(
+                        v.done ? Icons.check_rounded : Icons.place_outlined,
+                        tone: v.done ? Tone.green : Tone.amber,
+                        size: 40),
+                    title: '${shortDate(v.day)}, ${v.time}',
+                    text: v.done ? 'Sent to your GM' : 'Booked'),
+              ]),
+            ],
+            const GroupTitle('Details'),
+            RowGroup(children: [
+              for (final (name, value) in [
+                ('Speak to', lead.contact),
+                ('Place', lead.place),
+                ('Machine', lead.machine),
+                ('Value', lead.value),
+              ])
+                Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+                    child: FactRow(name, value)),
+            ]),
           ],
         ),
       ),

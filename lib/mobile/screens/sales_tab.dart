@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../components.dart';
+import '../compact.dart';
 import '../lead_widgets.dart';
 import '../sample_data.dart';
 import '../theme.dart';
@@ -45,17 +45,13 @@ class _SalesTabState extends State<SalesTab> {
     final waiting = found.where((l) => l.need != LeadNeed.nothing).toList();
     final moving = found.where((l) => l.need == LeadNeed.nothing).toList();
 
-    return TabPage(
-      header: Column(children: [
-        HeaderRow(
-          title: 'Sales',
-          subtitle: '${model.leads.length} customers',
-          onHelp: () => openHelp(context)),
-        const SizedBox(height: 14),
-      ]),
+    return CompactPage(
+      title: 'Sales',
+      subtitle: '${model.leads.length} customers',
+      onHelp: () => openHelp(context),
       children: [
         _Pipeline(model.leads),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         TextField(
           controller: _search,
           onChanged: (_) => setState(() {}),
@@ -71,7 +67,7 @@ class _SalesTabState extends State<SalesTab> {
                     onPressed: () => setState(_search.clear),
                     icon: const Icon(Icons.close_rounded))),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           clipBehavior: Clip.none,
@@ -99,12 +95,12 @@ class _SalesTabState extends State<SalesTab> {
             ]),
           ),
         if (waiting.isNotEmpty) ...[
-          SectionTitle('Your turn', count: waiting.length),
-          for (final l in waiting) NeedCard(l, showSteps: true),
+          GroupTitle('Your turn', count: waiting.length),
+          RowGroup(indent: 66, children: [for (final l in waiting) LeadRow(l)]),
         ],
         if (moving.isNotEmpty) ...[
-          const SectionTitle('Nothing to do now'),
-          for (final l in moving) NeedCard(l, showSteps: true),
+          const GroupTitle('Nothing to do now'),
+          RowGroup(indent: 66, children: [for (final l in moving) LeadRow(l)]),
         ],
       ],
     );
@@ -126,32 +122,44 @@ class _Pipeline extends StatelessWidget {
         leads.where((l) => l.step == s).fold(0, (sum, l) => sum + l.lakh);
     final total = leads.fold(0, (sum, l) => sum + l.lakh);
     return AppCard(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Total value of your customers', style: AppText.body),
-        Text('₹${(total / 100).toStringAsFixed(2)} Cr',
-            style: AppText.display.copyWith(fontSize: 34)),
-        const SizedBox(height: 14),
+        const Text('Total value', style: AppText.meta),
+        Text(_money(total), style: AppText.display),
+        const SizedBox(height: 10),
         Row(children: [
           for (final e in _colors.entries)
             Expanded(
               flex: lakh(e.key),
               child: Container(
-                height: 16,
+                height: 8,
                 margin: const EdgeInsets.only(right: 3),
                 decoration: BoxDecoration(
-                    color: e.value, borderRadius: BorderRadius.circular(6)))),
+                    color: e.value, borderRadius: BorderRadius.circular(9)))),
         ]),
-        const SizedBox(height: 12),
-        Wrap(spacing: 16, runSpacing: 6, children: [
+        const SizedBox(height: 10),
+        Row(children: [
           for (final e in _colors.entries)
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.circle, size: 10, color: e.value),
-              const SizedBox(width: 6),
-              Text('At ${e.key.label.toLowerCase()}', style: AppText.meta),
-            ]),
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Icon(Icons.circle, size: 9, color: e.value),
+                    const SizedBox(width: 5),
+                    Text('At ${e.key.label.toLowerCase()}', style: AppText.meta),
+                  ]),
+                  Text(_money(lakh(e.key)), style: AppText.row),
+                ]),
+              ),
+            ),
         ]),
       ]),
     );
   }
+
+  static String _money(int lakh) => lakh < 100
+      ? '₹$lakh lakh'
+      : '₹${(lakh / 100).toStringAsFixed(2)} Cr';
 }

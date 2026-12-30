@@ -73,7 +73,7 @@ void main() {
     // Share a quotation and book a visit from Sales.
     await tab(tester, 'Sales');
     await tap(tester, find.text('Quotation').hitTestable());
-    await tap(tester, find.text('Share quotation').hitTestable());
+    await tap(tester, find.text('Share').hitTestable());
     await tap(tester, find.text('Share on WhatsApp'));
     await tap(tester, find.text('All'));
     await tester.enterText(find.byType(TextField), 'kelo');

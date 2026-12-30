@@ -19,10 +19,10 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20), boxShadow: cardShadow),
+          borderRadius: BorderRadius.circular(18), boxShadow: cardShadow),
         child: Material(
           color: color,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
@@ -32,20 +32,13 @@ class AppCard extends StatelessWidget {
       );
 }
 
-/// Soft grey page behind the cards.
+/// The plain page behind the cards.
 class PageBackground extends StatelessWidget {
   const PageBackground({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.pageTop, AppColors.pageBottom]),
-        ),
-        child: SizedBox.expand(child: child),
-      );
+  Widget build(BuildContext context) =>
+      ColoredBox(color: AppColors.canvas, child: SizedBox.expand(child: child));
 }
 
 enum Tone { amber, blue, green, red, grey }

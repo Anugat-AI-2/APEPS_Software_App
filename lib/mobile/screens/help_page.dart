@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../compact.dart';
 import '../components.dart';
 import '../guides.dart';
 import '../sample_data.dart';
@@ -30,7 +31,7 @@ class _HelpPageState extends State<HelpPage> {
     final found = guides.where((g) => g.matches(_search.text)).toList();
     return Scaffold(
       appBar: AppBar(
-          backgroundColor: AppColors.pageTop,
+          backgroundColor: AppColors.canvas,
           surfaceTintColor: Colors.transparent),
       body: PageBackground(
         child: ListView(
@@ -38,7 +39,7 @@ class _HelpPageState extends State<HelpPage> {
           children: [
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 0, 4, 14),
-              child: Text('What do you want to do?', style: AppText.display)),
+              child: Text('What do you want to do?', style: AppText.pageTitle)),
             TextField(
               controller: _search,
               onChanged: (_) => setState(() {}),
@@ -54,45 +55,42 @@ class _HelpPageState extends State<HelpPage> {
                     'No guide for that yet. Try another word, or ask a person below.',
                     style: AppText.body,
                     textAlign: TextAlign.center)),
-            for (final g in found)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: AppCard(
-                  onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => GuidePage(guide: g))),
-                  child: Row(children: [
-                    IconTile(g.icon),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(g.title, style: AppText.title),
-                          Text(g.length, style: AppText.meta),
-                        ]),
-                    ),
-                    model.guidesDone.contains(g.id)
+            if (found.isNotEmpty)
+              RowGroup(indent: 66, children: [
+                for (final g in found)
+                  CompactRow(
+                    leading: IconTile(g.icon, size: 40),
+                    title: g.title,
+                    text: g.length,
+                    onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => GuidePage(guide: g))),
+                    trailing: model.guidesDone.contains(g.id)
                         ? const Icon(Icons.check_circle_rounded,
                             color: AppColors.green, semanticLabel: 'Read')
                         : const Icon(Icons.chevron_right_rounded,
-                            color: AppColors.inkMuted),
-                  ]),
-                ),
-              ),
-            const SectionTitle('Still stuck?'),
-            OutlinedButton.icon(
-              onPressed: () => showNote(
-                  context, 'In the finished app this calls your administrator.'),
-              icon: const Icon(Icons.call_outlined, size: 20),
-              label: const Text('Call your administrator')),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () {
-                Navigator.of(context).popUntil((r) => r.isFirst);
-                model.setTouring(true);
-              },
-              icon: const Icon(Icons.explore_outlined, size: 20),
-              label: const Text('Show me around again')),
+                            color: AppColors.inkMuted)),
+              ]),
+            const GroupTitle('Still stuck?'),
+            RowGroup(indent: 66, children: [
+              CompactRow(
+                leading: const IconTile(Icons.call_outlined, tone: Tone.green, size: 40),
+                title: 'Call your administrator',
+                text: 'Speak to a person',
+                onTap: () => showNote(
+                    context, 'In the finished app this calls your administrator.'),
+                trailing: const Icon(Icons.chevron_right_rounded,
+                    color: AppColors.inkMuted)),
+              CompactRow(
+                leading: const IconTile(Icons.explore_outlined, tone: Tone.amber, size: 40),
+                title: 'Show me around again',
+                text: 'Replays the tour of the app',
+                onTap: () {
+                  Navigator.of(context).popUntil((r) => r.isFirst);
+                  model.setTouring(true);
+                },
+                trailing: const Icon(Icons.chevron_right_rounded,
+                    color: AppColors.inkMuted)),
+            ]),
           ],
         ),
       ),
@@ -134,7 +132,7 @@ class _GuidePageState extends State<GuidePage> {
     final last = _page == steps.length - 1;
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: AppColors.pageTop,
+        backgroundColor: AppColors.canvas,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         title: Text(widget.guide.title, style: AppText.section),

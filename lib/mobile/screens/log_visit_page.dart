@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
 import '../lead_widgets.dart';
@@ -86,7 +87,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
         appBar: sent
             ? null
             : AppBar(
-                backgroundColor: AppColors.pageTop,
+                backgroundColor: AppColors.canvas,
                 surfaceTintColor: Colors.transparent,
                 leading: IconButton(
                     tooltip: 'Back',
@@ -184,7 +185,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
         const SizedBox(height: 20),
       ],
       Text(time == null ? 'Take one clear photo' : 'Is the photo clear?',
-          style: AppText.display),
+          style: AppText.pageTitle),
       const SizedBox(height: 6),
       Text(
           time == null
@@ -202,14 +203,14 @@ class _LogVisitPageState extends State<LogVisitPage> {
             child: const CustomPaint(
               painter: _FramePainter(),
               child: SizedBox(
-                height: 320,
+                height: 280,
                 child: Icon(Icons.photo_camera_rounded,
                     color: AppColors.amber, size: 60)),
             ),
           ),
         )
       else
-        const SitePhoto(height: 320),
+        const SitePhoto(height: 280),
       const SizedBox(height: 14),
       Row(children: [
         const Icon(Icons.place_outlined, size: 20, color: AppColors.inkMuted),
@@ -225,43 +226,36 @@ class _LogVisitPageState extends State<LogVisitPage> {
   }
 
   List<Widget> _howDidItGo() => [
-        const Text('How did it go?', style: AppText.display),
+        const Text('How did it go?', style: AppText.pageTitle),
         const SizedBox(height: 20),
-        for (final (i, a) in _answers.indexed)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Semantics(
+        RowGroup(indent: 52, children: [
+          for (final (i, a) in _answers.indexed)
+            Semantics(
               button: true,
               selected: _answer == i,
-              child: Material(
-                color: _answer == i ? AppColors.blueSoft : Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(
-                      color: _answer == i ? AppColors.blue : AppColors.line,
-                      width: 2)),
-                clipBehavior: Clip.antiAlias,
+              child: Ink(
+                color: _answer == i ? AppColors.blueSoft : null,
                 child: InkWell(
                   onTap: () => setState(() => _answer = i),
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(14),
                     child: Row(children: [
-                      Icon(a.$1, color: AppColors.navy),
+                      Icon(a.$1, size: 23, color: AppColors.navy),
                       const SizedBox(width: 14),
-                      Expanded(child: Text(a.$2, style: AppText.title)),
+                      Expanded(child: Text(a.$2, style: AppText.row)),
                       Icon(
                           _answer == i
                               ? Icons.check_circle_rounded
                               : Icons.circle_outlined,
                           color: _answer == i
                               ? AppColors.blue
-                              : const Color(0xFFB4BDCA)),
+                              : const Color(0xFF9AA5B5)),
                     ]),
                   ),
                 ),
               ),
             ),
-          ),
+        ]),
         const SizedBox(height: 14),
         const Text('Anything else? You can leave this empty.',
             style: AppText.body),
@@ -277,7 +271,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
       ];
 
   List<Widget> _checkIt() => [
-        const Text('Check and send', style: AppText.display),
+        const Text('Check and send', style: AppText.pageTitle),
         const SizedBox(height: 20),
         AppCard(
           padding: const EdgeInsets.all(12),
@@ -320,7 +314,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
       const Icon(Icons.check_circle_rounded, color: AppColors.green, size: 88),
       const SizedBox(height: 16),
       const Text('Visit sent',
-          style: AppText.display, textAlign: TextAlign.center),
+          style: AppText.pageTitle, textAlign: TextAlign.center),
       const SizedBox(height: 4),
       Text('${lead.customer} is up to date.',
           style: AppText.body, textAlign: TextAlign.center),

@@ -1,9 +1,102 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'components.dart';
 import 'sample_data.dart';
 import 'theme.dart';
 import 'widgets.dart';
+
+/// The page every tab shares: plain title, Help in the corner, then groups.
+class CompactPage extends StatelessWidget {
+  const CompactPage({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.onHelp,
+    required this.children,
+  });
+  final String title, subtitle;
+  final VoidCallback onHelp;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, pad.top + 10, 16, pad.bottom + 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const SizedBox(width: 4),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: AppText.pageTitle),
+                Text(subtitle, style: AppText.meta),
+              ]),
+            ),
+            HelpPill(onPressed: onHelp),
+          ]),
+          const SizedBox(height: 14),
+          ...children,
+        ]),
+      ),
+    );
+  }
+}
+
+class HelpPill extends StatelessWidget {
+  const HelpPill({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        style: TextButton.styleFrom(
+          backgroundColor: Colors.white,
+          shape: const StadiumBorder(),
+          minimumSize: const Size(48, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 14)),
+        onPressed: onPressed,
+        icon: const Icon(Icons.help_outline_rounded, size: 19),
+        label: const Text('Help'));
+}
+
+/// Round button with its word underneath.
+class RoundAction extends StatelessWidget {
+  const RoundAction(this.icon, this.label,
+      {super.key, required this.onTap, this.main = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool main;
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Column(children: [
+                Container(
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: main ? AppColors.amber : AppColors.navy),
+                  child: Icon(icon,
+                      size: 22, color: main ? AppColors.ink : Colors.white)),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(label,
+                      style: AppText.meta.copyWith(
+                          color: AppColors.ink, fontWeight: FontWeight.w600))),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
 
 /// Several rows in one white card with thin lines between them.
 class RowGroup extends StatelessWidget {
@@ -102,18 +195,19 @@ class SmallButton extends StatelessWidget {
 
 class GroupTitle extends StatelessWidget {
   const GroupTitle(this.text,
-      {super.key, this.count = 0, required this.action, required this.onAction});
-  final String text, action;
+      {super.key, this.count = 0, this.action, this.onAction});
+  final String text;
+  final String? action;
   final int count;
-  final VoidCallback onAction;
+  final VoidCallback? onAction;
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(left: 4, top: 8),
         child: Row(children: [
           Text(text, style: AppText.section),
           if (count > 0) ...[const SizedBox(width: 7), CountBadge(count)],
-          const SizedBox(width: 8),
-          Expanded(
+          const SizedBox(width: 8, height: 44),
+          if (action != null) Expanded(
             child: Align(
               alignment: Alignment.centerRight,
               child: TextButton(
@@ -123,7 +217,7 @@ class GroupTitle extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   textStyle: AppText.meta.copyWith(fontWeight: FontWeight.w600)),
                 onPressed: onAction,
-                child: Text(action))),
+                child: Text(action!))),
           ),
         ]),
       );

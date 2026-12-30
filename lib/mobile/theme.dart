@@ -10,11 +10,6 @@ abstract final class AppColors {
   static const line = Color(0xFFE4E8EF);
   static const wash = Color(0xFFF1F4F7);
   static const canvas = Color(0xFFF5F5F2);
-  static const pageTop = Color(0xFFF4F6F9);
-  static const pageBottom = Color(0xFFE7EBF0);
-
-  /// Quiet text on navy.
-  static const onNavySoft = Color(0xFFC3D0DE);
 
   static const amber = Color(0xFFF5A524);
   static const amberSoft = Color(0xFFFEF0D8);
@@ -60,10 +55,7 @@ abstract final class AppText {
 
 /// Low lift for cards, high lift for bars and sheets (navy tinted, as on web).
 const cardShadow = [
-  BoxShadow(color: Color(0x0D0D2337), blurRadius: 2, offset: Offset(0, 1)),
-  BoxShadow(
-    color: Color(0x240D2337), blurRadius: 24, spreadRadius: -12,
-    offset: Offset(0, 14)),
+  BoxShadow(color: Color(0x0F14202F), blurRadius: 10, offset: Offset(0, 2)),
 ];
 const barShadow = [
   BoxShadow(color: Color(0x0F0D2337), blurRadius: 4, offset: Offset(0, 2)),
@@ -85,7 +77,7 @@ ThemeData buildMobileTheme() {
     useMaterial3: true,
     colorScheme: scheme,
     fontFamily: 'Figtree',
-    scaffoldBackgroundColor: AppColors.pageTop,
+    scaffoldBackgroundColor: AppColors.canvas,
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 48),

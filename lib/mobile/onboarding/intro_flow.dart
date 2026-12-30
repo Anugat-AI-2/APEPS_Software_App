@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../compact.dart';
 import '../components.dart';
 import '../pictures.dart';
 import '../sample_data.dart';
@@ -372,36 +373,23 @@ class _PermissionsState extends State<_Permissions> {
         Text('Tap Allow on each one. You can change this later.',
             style: AppText.body.copyWith(fontSize: 17)),
         const SizedBox(height: 20),
-        for (final (i, item) in _items.indexed)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: AppCard(
-              child: Row(children: [
-                IconTile(item.$1,
-                    tone: _allowed.contains(i) ? Tone.green : Tone.blue),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(item.$2, style: AppText.title),
-                      const SizedBox(height: 2),
-                      Text(item.$3, style: AppText.meta),
-                    ]),
-                ),
-                const SizedBox(width: 8),
-                _allowed.contains(i)
-                    ? const SizedBox(
-                        width: 64, height: 48,
-                        child: Icon(Icons.check_circle_rounded,
-                            color: AppColors.green, size: 28,
-                            semanticLabel: 'Allowed'))
-                    : TextButton(
-                        onPressed: () => setState(() => _allowed.add(i)),
-                        child: const Text('Allow')),
-              ]),
-            ),
-          ),
+        RowGroup(indent: 66, children: [
+          for (final (i, item) in _items.indexed)
+            CompactRow(
+              leading: IconTile(item.$1,
+                  size: 40, tone: _allowed.contains(i) ? Tone.green : Tone.blue),
+              title: item.$2,
+              text: item.$3,
+              trailing: _allowed.contains(i)
+                  ? const Padding(
+                      padding: EdgeInsets.all(11),
+                      child: Icon(Icons.check_circle_rounded,
+                          color: AppColors.green,
+                          size: 26,
+                          semanticLabel: 'Allowed'))
+                  : SmallButton('Allow',
+                      onPressed: () => setState(() => _allowed.add(i)))),
+        ]),
       ],
       actions: [
         all

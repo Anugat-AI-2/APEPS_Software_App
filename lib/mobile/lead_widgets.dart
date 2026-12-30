@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
 import 'sample_data.dart';
@@ -114,76 +115,80 @@ class StepTrack extends StatelessWidget {
   }
 }
 
-/// A customer that needs one thing: who it is on top, what to do below.
-class NeedCard extends StatelessWidget {
-  const NeedCard(this.lead, {super.key, this.showSteps = false});
+/// One customer in a list: who, how far along, and the one thing to do.
+class LeadRow extends StatelessWidget {
+  const LeadRow(this.lead, {super.key});
   final Lead lead;
-  final bool showSteps;
   @override
   Widget build(BuildContext context) {
-    final need = lead.need, tone = need.tone;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: AppCard(
-        onTap: () => openCustomer(context, lead),
-        padding: const EdgeInsets.all(6),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
-            child: Row(children: [
-              Monogram(lead.customer),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(lead.customer, style: AppText.section),
-                    Text(lead.machine, style: AppText.meta),
-                  ]),
-              ),
-              const SizedBox(width: 8),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(lead.value, style: AppText.section),
-                Text(lead.place.split(',').first, style: AppText.meta),
+    final need = lead.need;
+    return InkWell(
+      onTap: () => openCustomer(context, lead),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 11, 12, 9),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Monogram(lead.customer, size: 40),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Text(lead.customer, style: AppText.row)),
+                const SizedBox(width: 8),
+                Text(lead.value, style: AppText.row),
+              ]),
+              Text('${lead.machine}, ${lead.place.split(',').first}',
+                  style: AppText.meta),
+              Row(children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 6),
+                      _MiniSteps(lead.step),
+                      const SizedBox(height: 5),
+                      Text(lead.next,
+                          style: AppText.meta.copyWith(
+                              color: need == LeadNeed.redoVisit
+                                  ? AppColors.red
+                                  : AppColors.ink)),
+                    ]),
+                ),
+                if (need != LeadNeed.nothing) ...[
+                  const SizedBox(width: 10),
+                  SmallButton(need.shortLabel,
+                      soft: need != LeadNeed.logVisit,
+                      onPressed: () => need.run(context, lead)),
+                ],
               ]),
             ]),
-          ),
-          if (showSteps)
-            Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: StepTrack(lead.step)),
-          Container(
-            padding: EdgeInsets.fromLTRB(14, 10, need == LeadNeed.nothing ? 14 : 8, 10),
-            decoration: BoxDecoration(
-                color: tone.bg, borderRadius: BorderRadius.circular(16)),
-            child: need == LeadNeed.nothing
-                ? _reason(tone)
-                : Row(children: [
-                    Expanded(child: _reason(tone)),
-                    const SizedBox(width: 10),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                          maxWidth: MediaQuery.sizeOf(context).width * .42),
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 16)),
-                        onPressed: () => need.run(context, lead),
-                        child: Text(need.label, textAlign: TextAlign.center))),
-                  ]),
           ),
         ]),
       ),
     );
   }
+}
 
-  Widget _reason(Tone tone) => Row(children: [
-        Icon(lead.need.icon, size: 20, color: tone.fg),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Text(lead.next,
-              style: AppText.meta.copyWith(
-                  color: tone.fg, fontWeight: FontWeight.w600))),
-      ]);
+class _MiniSteps extends StatelessWidget {
+  const _MiniSteps(this.step);
+  final LeadStep step;
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Step ${step.index + 1} of ${LeadStep.values.length}: ${step.label}',
+        child: Row(children: [
+          for (final s in LeadStep.values)
+            Container(
+              width: 24,
+              height: 5,
+              margin: const EdgeInsets.only(right: 4),
+              decoration: BoxDecoration(
+                color: s.index < step.index
+                    ? AppColors.navy
+                    : s == step
+                        ? AppColors.amber
+                        : AppColors.line,
+                borderRadius: BorderRadius.circular(9))),
+        ]),
+      );
 }
 
 /// A tappable choice that is clearly on or off.
@@ -207,10 +212,10 @@ class ChoicePill extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
+              constraints: const BoxConstraints(minHeight: 40),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
@@ -346,4 +351,42 @@ class FactRow extends StatelessWidget {
           Expanded(flex: 4, child: Text(value, style: AppText.title)),
         ]),
       );
+}
+
+/// "11:00" over "am".
+class TimeLabel extends StatelessWidget {
+  const TimeLabel(this.minutes, {super.key});
+  final int minutes;
+  @override
+  Widget build(BuildContext context) {
+    final [hour, half] = clock(minutes ~/ 60, minutes % 60).split(' ');
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(hour, style: AppText.row),
+      Text(half, style: AppText.meta),
+    ]);
+  }
+}
+
+/// A visit or meeting, the same on Home and in the Calendar.
+class EventRow extends StatelessWidget {
+  const EventRow(this.event, {super.key});
+  final DayEvent event;
+  @override
+  Widget build(BuildContext context) {
+    final lead = event.lead;
+    Widget mark(IconData icon, Color color) => Padding(
+        padding: const EdgeInsets.all(11), child: Icon(icon, size: 24, color: color));
+    return CompactRow(
+      leading: TimeLabel(event.minutes),
+      title: event.title,
+      text: event.done ? 'Sent to your GM' : event.detail,
+      onTap: lead == null ? null : () => openCustomer(context, lead),
+      trailing: event.done
+          ? mark(Icons.check_circle_rounded, AppColors.green)
+          : lead == null
+              ? mark(Icons.groups_outlined, AppColors.inkMuted)
+              : lead.need == LeadNeed.logVisit
+                  ? SmallButton('Log', onPressed: () => lead.need.run(context, lead))
+                  : mark(Icons.chevron_right_rounded, AppColors.inkMuted));
+  }
 }

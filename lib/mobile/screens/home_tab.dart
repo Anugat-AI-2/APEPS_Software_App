@@ -48,16 +48,7 @@ class HomeTab extends StatelessWidget {
                   Text(longDate(now), style: AppText.meta),
                 ]),
               ),
-              TextButton.icon(
-                key: keys.help,
-                style: TextButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  minimumSize: const Size(48, 42),
-                  padding: const EdgeInsets.symmetric(horizontal: 14)),
-                onPressed: () => openHelp(context),
-                icon: const Icon(Icons.help_outline_rounded, size: 19),
-                label: const Text('Help')),
+              HelpPill(key: keys.help, onPressed: () => openHelp(context)),
             ]),
             const SizedBox(height: 14),
             _Attendance(key: keys.attendance),
@@ -195,37 +186,10 @@ class _Shortcuts extends StatelessWidget {
 
   Widget _button(BuildContext context, IconData icon, String label,
           ValueChanged<Lead> onPick, {bool main = false}) =>
-      Expanded(
-        child: Semantics(
-          button: true,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () async {
-              final lead = await pickCustomer(context, label);
-              if (lead != null && context.mounted) onPick(lead);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Column(children: [
-                Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: main ? AppColors.amber : AppColors.navy),
-                  child: Icon(icon,
-                      size: 22, color: main ? AppColors.ink : Colors.white)),
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(label,
-                      style: AppText.meta.copyWith(
-                          color: AppColors.ink, fontWeight: FontWeight.w600))),
-              ]),
-            ),
-          ),
-        ),
-      );
+      RoundAction(icon, label, main: main, onTap: () async {
+        final lead = await pickCustomer(context, label);
+        if (lead != null && context.mounted) onPick(lead);
+      });
 }
 
 /// Visits, meetings and tasks in one list, in the order they happen.
@@ -236,31 +200,11 @@ class _Today extends StatelessWidget {
     final model = SampleScope.of(context);
     final rows = <(int, Widget)>[
       for (final e in model.eventsOn(SampleModel.today))
-        (e.minutes, _event(context, e)),
+        (e.minutes, EventRow(e)),
       for (final t in model.tasks)
         if (t.group != TaskGroup.later) (t.minutes ?? 0, _task(context, model, t)),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     return RowGroup(indent: 66, children: [for (final r in rows) r.$2]);
-  }
-
-  Widget _event(BuildContext context, DayEvent e) {
-    final lead = e.lead;
-    return CompactRow(
-      leading: _time(e.minutes),
-      title: e.title,
-      text: e.done ? 'Sent to your GM' : e.detail,
-      onTap: lead == null ? null : () => openCustomer(context, lead),
-      trailing: e.done
-          ? const Padding(
-              padding: EdgeInsets.all(9),
-              child: Icon(Icons.check_circle_rounded,
-                  size: 26, color: AppColors.green, semanticLabel: 'Done'))
-          : lead?.need == LeadNeed.logVisit
-              ? SmallButton('Log', onPressed: () => lead!.need.run(context, lead))
-              : const Padding(
-                  padding: EdgeInsets.all(10),
-                  child: Icon(Icons.groups_outlined,
-                      size: 24, color: AppColors.inkMuted)));
   }
 
   Widget _task(BuildContext context, SampleModel model, TaskItem t) => CompactRow(
@@ -268,19 +212,11 @@ class _Today extends StatelessWidget {
             ? Text('Late',
                 style: AppText.meta.copyWith(
                     color: AppColors.red, fontWeight: FontWeight.w700))
-            : _time(t.minutes!),
+            : TimeLabel(t.minutes!),
         title: t.title,
         struck: t.done,
         text: t.from,
         trailing: DoneCircle(task: t));
-
-  Widget _time(int minutes) {
-    final [clockText, half] = clock(minutes ~/ 60, minutes % 60).split(' ');
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(clockText, style: AppText.row),
-      Text(half, style: AppText.meta),
-    ]);
-  }
 }
 
 class _NeedRow extends StatelessWidget {
