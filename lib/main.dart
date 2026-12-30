@@ -1275,11 +1275,6 @@ class _WebViewPageState extends State<WebViewPage> with WidgetsBindingObserver {
                 return window.flutter_inappwebview.callHandler('checkAppUpdate');
               }
             };
-            if (navigator.mediaDevices) {
-              navigator.mediaDevices.getDisplayMedia = function() {
-                return Promise.reject(new DOMException("Screen recording is disabled for privacy and security.", "NotAllowedError"));
-              };
-            }
             if (!window.__apepsWindowOpenWrapped) {
               window.__apepsWindowOpenWrapped = true;
               const origWindowOpen = window.open.bind(window);
