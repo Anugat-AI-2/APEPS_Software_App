@@ -1,0 +1,180 @@
+import 'package:flutter/material.dart';
+
+import 'components.dart';
+import 'sample_data.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// Several rows in one white card with thin lines between them.
+class RowGroup extends StatelessWidget {
+  const RowGroup({super.key, required this.children, this.indent = 14});
+  final List<Widget> children;
+  final double indent;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x0F14202F), blurRadius: 10, offset: Offset(0, 2)),
+          ]),
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, child) in children.indexed) ...[
+              if (i > 0)
+                Divider(height: 1, thickness: 1, indent: indent, color: AppColors.wash),
+              child,
+            ],
+          ]),
+        ),
+      );
+}
+
+/// Title over one short line, something small on each side.
+class CompactRow extends StatelessWidget {
+  const CompactRow({
+    super.key,
+    required this.leading,
+    required this.title,
+    required this.text,
+    this.trailing,
+    this.onTap,
+    this.textColor,
+    this.struck = false,
+  });
+  final Widget leading;
+  final String title, text;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final Color? textColor;
+  final bool struck;
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+          child: Row(children: [
+            SizedBox(
+              width: 40,
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: leading)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title,
+                    style: AppText.row.copyWith(
+                      color: struck ? AppColors.inkMuted : null,
+                      decoration: struck ? TextDecoration.lineThrough : null)),
+                Text(text, style: AppText.meta.copyWith(color: textColor)),
+              ]),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          ]),
+        ),
+      );
+}
+
+/// Small to look at, still a full-size target for the thumb.
+class SmallButton extends StatelessWidget {
+  const SmallButton(this.label,
+      {super.key, required this.onPressed, this.soft = false});
+  final String label;
+  final VoidCallback onPressed;
+  final bool soft;
+  @override
+  Widget build(BuildContext context) => FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: soft ? AppColors.wash : AppColors.navy,
+          foregroundColor: soft ? AppColors.ink : Colors.white,
+          minimumSize: const Size(62, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          shape: const StadiumBorder(),
+          textStyle: AppText.button.copyWith(fontSize: 14)),
+        onPressed: onPressed,
+        child: Text(label));
+}
+
+class GroupTitle extends StatelessWidget {
+  const GroupTitle(this.text,
+      {super.key, this.count = 0, required this.action, required this.onAction});
+  final String text, action;
+  final int count;
+  final VoidCallback onAction;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 4, top: 8),
+        child: Row(children: [
+          Text(text, style: AppText.section),
+          if (count > 0) ...[const SizedBox(width: 7), CountBadge(count)],
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.blue,
+                  minimumSize: const Size(48, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  textStyle: AppText.meta.copyWith(fontWeight: FontWeight.w600)),
+                onPressed: onAction,
+                child: Text(action))),
+          ),
+        ]),
+      );
+}
+
+/// The circle that finishes a task, with Undo for a wrong tap.
+class DoneCircle extends StatelessWidget {
+  const DoneCircle({super.key, required this.task});
+  final TaskItem task;
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    return IconButton(
+      tooltip: task.done ? 'Mark as not done' : 'Mark as done',
+      onPressed: () {
+        model.toggleTask(task);
+        if (task.done) {
+          showNote(context, 'Task done',
+              action: 'Undo', onAction: () => model.toggleTask(task));
+        }
+      },
+      icon: Icon(task.done ? Icons.check_circle_rounded : Icons.circle_outlined,
+          size: 26,
+          color: task.done
+              ? AppColors.green
+              : task.group == TaskGroup.late
+                  ? AppColors.red
+                  : const Color(0xFF9AA5B5)));
+  }
+}
+
+/// "Which customer?" for the shortcuts on Home.
+Future<Lead?> pickCustomer(BuildContext context, String job) =>
+    showModalBottomSheet<Lead>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+            child: Text('$job: which customer?', style: AppText.pageTitle)),
+          for (final l in SampleScope.of(sheet).leads)
+            CompactRow(
+              leading: Monogram(l.customer, size: 40),
+              title: l.customer,
+              text: '${l.contact}, ${l.place}',
+              onTap: () => Navigator.of(sheet).pop(l),
+              trailing: const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.inkMuted)),
+        ]),
+      ),
+    );

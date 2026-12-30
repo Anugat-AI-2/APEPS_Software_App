@@ -109,8 +109,8 @@ class _AppShellState extends State<AppShell> {
               stops: [
                 TourStop(_keys.attendance, 'Start your day here',
                     'Tap "I am here" when you reach work. That marks your attendance.'),
-                TourStop(_keys.nextVisit, 'Your next visit',
-                    'Get directions, then log the visit while you are at the site.'),
+                TourStop(_keys.today, 'Your day, in order',
+                    'Visits, meetings and tasks. Tap Log while you are at the site.'),
                 TourStop(_keys.needsYou, 'What is waiting for you',
                     'Each customer here needs one thing. The button does it.'),
                 TourStop(_bar, 'Move around the app',

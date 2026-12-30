@@ -338,7 +338,7 @@ class FloatingBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SafeArea(
         top: false,
-        minimum: const EdgeInsets.only(bottom: 14),
+        minimum: const EdgeInsets.only(bottom: 12),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: DecoratedBox(
@@ -347,7 +347,7 @@ class FloatingBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(28),
               boxShadow: barShadow),
             child: Padding(
-              padding: const EdgeInsets.all(7),
+              padding: const EdgeInsets.all(5),
               child: Row(children: [
                 for (final (i, item) in items.indexed) Expanded(child: _tab(i, item)),
               ]),
@@ -358,7 +358,7 @@ class FloatingBar extends StatelessWidget {
 
   Widget _tab(int i, NavItem item) {
     final on = i == index;
-    final color = on ? Colors.white : AppColors.inkMuted;
+    final color = on ? AppColors.ink : AppColors.inkMuted;
     return Semantics(
       button: true,
       selected: on,
@@ -368,10 +368,10 @@ class FloatingBar extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
-          height: 58,
+          height: 52,
           padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
-            color: on ? AppColors.navy : AppColors.navy.withValues(alpha: 0),
+            color: on ? const Color(0xFFE9ECF0) : const Color(0x00E9ECF0),
             borderRadius: BorderRadius.circular(21)),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Badge(
@@ -380,7 +380,7 @@ class FloatingBar extends StatelessWidget {
               textColor: AppColors.ink,
               label: Text('${item.count}'),
               child: Icon(item.icon,
-                  size: 24, color: on ? AppColors.amber : color)),
+                  size: 23, color: color)),
             const SizedBox(height: 3),
             Flexible(
               child: FittedBox(

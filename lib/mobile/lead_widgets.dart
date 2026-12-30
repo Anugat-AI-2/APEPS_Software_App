@@ -20,6 +20,14 @@ extension LeadNeedAction on LeadNeed {
         LeadNeed.logVisit => 'Log visit',
         LeadNeed.nothing => '',
       };
+  /// For small buttons that sit next to the reason.
+  String get shortLabel => switch (this) {
+        LeadNeed.bookVisit => 'Book',
+        LeadNeed.redoVisit => 'Redo',
+        LeadNeed.shareQuotation => 'Share',
+        LeadNeed.logVisit => 'Log',
+        LeadNeed.nothing => '',
+      };
   IconData get icon => switch (this) {
         LeadNeed.bookVisit => Icons.event_outlined,
         LeadNeed.redoVisit => Icons.replay_rounded,

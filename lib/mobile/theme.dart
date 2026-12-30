@@ -9,6 +9,7 @@ abstract final class AppColors {
   static const inkMuted = Color(0xFF5F6779);
   static const line = Color(0xFFE4E8EF);
   static const wash = Color(0xFFF1F4F7);
+  static const canvas = Color(0xFFF5F5F2);
   static const pageTop = Color(0xFFF4F6F9);
   static const pageBottom = Color(0xFFE7EBF0);
 
@@ -42,6 +43,10 @@ abstract final class AppText {
     fontWeight: FontWeight.w700, color: AppColors.ink);
   static const title = TextStyle(
     fontFamily: _f, fontSize: 16, height: 1.3, letterSpacing: -0.1,
+    fontWeight: FontWeight.w600, color: AppColors.ink);
+  /// The first line of a compact row.
+  static const row = TextStyle(
+    fontFamily: _f, fontSize: 15, height: 1.3, letterSpacing: -0.1,
     fontWeight: FontWeight.w600, color: AppColors.ink);
   static const body = TextStyle(
     fontFamily: _f, fontSize: 15, height: 1.45,

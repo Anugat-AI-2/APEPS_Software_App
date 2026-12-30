@@ -55,9 +55,12 @@ enum TaskGroup {
 }
 
 class TaskItem {
-  TaskItem(this.title, this.from, this.due, this.group);
+  TaskItem(this.title, this.from, this.due, this.group, [this.minutes]);
   final String title, from, due;
   final TaskGroup group;
+
+  /// Minutes after midnight, when it has a time today.
+  final int? minutes;
   bool done = false;
 }
 
@@ -132,9 +135,9 @@ class SampleModel extends ChangeNotifier {
     TaskItem('Send machine photos to Mahanadi Infra', 'From Meera, GM Sales',
         'Was due yesterday', TaskGroup.late),
     TaskItem('Collect GST papers from Bastar Roadways', 'From Finance',
-        'Today, 4:00 pm', TaskGroup.today),
+        'Today, 4:00 pm', TaskGroup.today, 16 * 60),
     TaskItem('Update this month\'s visit plan', 'Added by you',
-        'Today, 6:00 pm', TaskGroup.today),
+        'Today, 6:00 pm', TaskGroup.today, 18 * 60),
     TaskItem('Join the product training call', 'From HR',
         '${shortDate(inDays(2))}, 10:00 am', TaskGroup.later),
   ];

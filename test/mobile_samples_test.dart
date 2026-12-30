@@ -59,6 +59,7 @@ void main() {
 
     // Log the next visit.
     await tap(tester, find.text('Log visit'));
+    await tap(tester, find.text('Suresh Patel, Siltara, Raipur'));
     await tap(tester, find.text('Take photo'));
     await tap(tester, find.text('Use this photo'));
     await tap(tester, find.text('Wants a quotation'));
@@ -66,8 +67,8 @@ void main() {
     await tap(tester, find.text('Send to my GM'));
     expect(find.text('Visit sent'), findsOneWidget);
     await tap(tester, find.text('Done'));
-    expect(find.text('Next visit'), findsNothing);
-    expect(find.text('1 waiting for approval'), findsOneWidget);
+    expect(find.text('Sent to your GM'), findsOneWidget);
+    expect(find.text('1 waiting'), findsOneWidget);
 
     // Share a quotation and book a visit from Sales.
     await tab(tester, 'Sales');
