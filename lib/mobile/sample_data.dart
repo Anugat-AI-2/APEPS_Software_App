@@ -184,7 +184,10 @@ class VisitPhoto {
 
 /// Made-up company data on the real server, for the people who test.
 class TestRoom {
-  const TestRoom({required this.maySwitch, required this.actingFor});
+  const TestRoom({required this.maySwitch, required this.actingFor, this.version = ''});
+
+  /// The version of the company's system that is being tested.
+  final String version;
 
   /// Some testers may look through anybody's eyes, others only their own.
   final bool maySwitch;
@@ -462,6 +465,8 @@ class SampleModel extends ChangeNotifier {
 
   /// Where the photo of a visit can be seen. Null shows the drawing.
   Future<String?> photoOf(VisitProof proof) async => null;
+  Future<String?> openCheckedPaper(String id) async =>
+      'These are samples, so there is no paper to open.';
   Future<String?> openPaper(JoiningPapers of, String paper) async =>
       'These are samples, so there is no $paper to open.';
 
@@ -470,6 +475,8 @@ class SampleModel extends ChangeNotifier {
   final _changed = <Lead, Lead>{};
 
   /// Also by the name it had before.
+  Lead? leadHere(Object? id) =>
+      [...leads, ...lostLeads].where((l) => l.id == id).firstOrNull;
   Lead leadCalled(String id) =>
       [...leads, ...lostLeads].where((l) => l.id == id).firstOrNull ??
       _changed.entries.firstWhere((e) => e.key.id == id).value;
@@ -725,6 +732,12 @@ class SampleModel extends ChangeNotifier {
 
   WorkItem _quoteItem(Quote q) => WorkItem(AppPage.quotations, 'To prepare', q.customer,
       '${q.machines}, asked ${q.asked}', 'Prepare', const [], late: q.late, job: q);
+  /// The GST rate of today, and what insurance usually costs for a machine.
+  Future<({num? gst, int? insurance})> usualPrices(String machine) async {
+    final rate = rowsOf(await store.get('/sales/gst-rates')).first['ratePercent'] as num;
+    return (gst: rate, insurance: null);
+  }
+
   WorkItem itemFor(Quote q) =>
       _work[AppRole.coordinator]!.firstWhere((w) => w.job == q);
 

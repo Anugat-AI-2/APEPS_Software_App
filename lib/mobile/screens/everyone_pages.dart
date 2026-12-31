@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../compact.dart';
 import '../components.dart';
@@ -240,6 +241,12 @@ class _AssistantPageState extends State<AssistantPage> {
           surfaceTintColor: Colors.transparent,
           title: const Text('Ask APEPS', style: AppText.section),
           actions: [
+            if (_said.isNotEmpty)
+              IconButton(tooltip: 'Start again', icon: const Icon(Icons.edit_square),
+                  onPressed: _thinking ? null : () => setState(() {
+                    _said.clear();
+                    _settled.clear();
+                  })),
             TextButton(onPressed: () => open(context, const AskPersonPage()),
                 child: const Text('Ask a person')),
           ]),
@@ -321,6 +328,14 @@ class _Bubble extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SelectableText(said.text.replaceAll('**', ''),
                 style: AppText.body.copyWith(color: said.mine ? Colors.white : AppColors.ink)),
+            if (!said.mine)
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: said.text.replaceAll('**', '')));
+                    showNote(context, 'Copied');
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('Copy'))),
             for (final a in said.actions) ...[
               const Divider(height: 22),
               Text('${a['summary']}', style: AppText.row),

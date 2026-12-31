@@ -70,6 +70,9 @@ class Quote {
   String site, gstin, pan, note, rto = 'Raipur', extras = '';
   double gst = 18, tcs = 1;
 
+  /// Somebody chose [gst] already. If not, the company's own rate is used.
+  bool gstChosen = false;
+
   /// Null when insurance is already in the price.
   int? insurance;
   bool registeredByUs = true;

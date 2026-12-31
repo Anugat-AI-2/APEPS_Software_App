@@ -7,6 +7,7 @@ import 'package:apeps/mobile/roles.dart';
 import 'package:apeps/mobile/sample_data.dart';
 import 'package:apeps/mobile/screens/list_pages.dart';
 import 'package:apeps/mobile/store.dart';
+import 'package:apeps/mobile/work.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -107,6 +108,44 @@ void main() {
       expect((now.first.day, now.first.minutes), (SampleModel.inDays(1), 17 * 60));
     });
 
+    testWidgets('the GM asks for a visit instead of booking it, on $name', (t) async {
+      final m = await start(t, AppRole.gmSales, size, scale);
+      openCustomer(bar(t), m.leads.firstWhere((l) => l.need == LeadNeed.bookVisit));
+      await t.pumpAndSettle();
+      await tap(t, find.textContaining('to book the visit'));
+      expect(find.textContaining('Asked '), findsOneWidget);
+      final gave = rowsOf(await m.store.get('/tasks?view=assigned_by_me'));
+      expect('${gave.first['title']}', startsWith('Schedule the visit: '));
+    });
+
+    testWidgets('all clear leave gets one yes on $name', (t) async {
+      final m = await start(t, AppRole.ceo, size, scale);
+      await go(t, m, AppPage.approvals);
+      await tap(t, find.text('Yes to all 2'));
+      await tap(t, find.text('Yes to all'));
+      expect(find.text('2 approved'), findsOneWidget);
+      expect(m.waitingOn(AppPage.approvals), 0);
+    });
+
+    testWidgets('HR finds a checked paper again on $name', (t) async {
+      final m = await start(t, AppRole.hr, size, scale);
+      await go(t, m, AppPage.approvals);
+      await tap(t, find.text('Papers checked before'));
+      expect(find.text('Nitin Verma, PAN'), findsOneWidget);
+      expect(find.textContaining('Sent back'), findsOneWidget);
+      await tap(t, find.text('Nitin Verma, Aadhaar'));
+      expect(find.textContaining('no paper to open'), findsOneWidget);
+    });
+
+    testWidgets('a quotation starts with the GST rate of today on $name', (t) async {
+      final m = await start(t, AppRole.coordinator, size, scale);
+      rowsOf(await m.store.get('/sales/gst-rates')).first['ratePercent'] = 12;
+      showWork(bar(t), m.workOn(AppPage.quotations).first);
+      await t.pumpAndSettle();
+      expect(((m.workOn(AppPage.quotations).first.job)! as dynamic).gst, 12);
+      expect(find.textContaining('GST 12%'), findsWidgets);
+    });
+
     testWidgets('only the ticked lines of a list are saved, on $name', (t) async {
       final m = await start(t, AppRole.coordinator, size, scale);
       open(bar(t), const CheckListPage('x', customers: false));
@@ -139,6 +178,8 @@ void main() {
       await go(t, m, AppPage.analytics);
       await tap(t, find.text('Bilaspur'));
       expect(find.text('Only this dealership'), findsOneWidget);
+      expect(find.ancestor(of: find.text('Only this dealership'), matching: find.byType(Scaffold)),
+          findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
       await tap(t, find.text('Finance').last);

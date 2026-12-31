@@ -287,6 +287,13 @@ class SampleStore implements Store {
         return {'rows': _tenders, 'total': _tenders.length};
       case ['sales', 'finance', 'tickets']:
         return _papers;
+      case ['hr', 'onboarding', 'documents'] when ask['queue'] == 'decided':
+        return [
+          for (final (i, d) in const [('aadhaar', 'verified'), ('pan', 'rejected')].indexed)
+            {'id': '$i', 'employeeName': 'Nitin Verma', 'employeeCode': 'HG-0042',
+              'employeeUnit': 'Raipur', 'docType': d.$1, 'status': d.$2, 'verifiedAt': _ago(3 + i),
+              'rejectionReason': i == 1 ? 'Not clear' : null},
+        ];
       case ['hr', 'attendance']:
         return _month(part('year'), part('month'));
       case ['hr', 'leave-balance']:
@@ -351,7 +358,8 @@ class SampleStore implements Store {
       orElse: () => throw const ApiProblem('This task is not here any more.'));
   List<Json> _sales(Json c) => [
         {'modelName': c['lastModel'], 'invoiceDate': c['lastInvoiceDate'],
-          'amount': c['totalAmount'], 'invoiceNo': 'HG/118', 'district': c['district']},
+          'amount': c['totalAmount'], 'invoiceNo': 'HG/118', 'district': c['district'],
+          'leadId': model.leads.where((l) => l.customer == c['name']).firstOrNull?.id},
       ];
 
   @override

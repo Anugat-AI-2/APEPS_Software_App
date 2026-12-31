@@ -67,7 +67,8 @@ class CustomerPage extends StatelessWidget {
                     onPressed: () => lead.need.run(context, lead),
                     icon: Icon(lead.need.icon, size: 20),
                     label: Text(lead.need.label)),
-                ] else if (!mine && unfinished && lead.need == LeadNeed.bookVisit) ...[
+                ] else if (!mine && unfinished &&
+                    lead.step.index < LeadStep.finance.index && visits.every((v) => v.done)) ...[
                   const SizedBox(height: 12),
                   _AskOwner(lead),
                 ],

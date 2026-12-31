@@ -830,6 +830,10 @@ class PurchaseList extends StatelessWidget {
             CompactRow(
                 leading: const IconTile(Icons.receipt_long_outlined, tone: Tone.green, size: 40),
                 title: '${r['modelName'] ?? r['model'] ?? 'Machine'}',
+                onTap: switch (SampleScope.of(context).leadHere(r['leadId'])) {
+                  final lead? => () => openCustomer(context, lead),
+                  null => null,
+                },
                 text: [
                   if (numOf(r['amount']) > 0) shortRupees(numOf(r['amount'])),
                   if (r['invoiceDate'] != null) plainDate(r['invoiceDate']),

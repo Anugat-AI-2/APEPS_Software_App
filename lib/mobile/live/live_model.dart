@@ -119,9 +119,20 @@ class LiveModel extends SampleModel {
     }
     final test = me['test'] as Map?;
     final by = test?['actedBy'] as Map?;
+    var version = '';
+    if (test?['isTest'] == true) {
+      try {
+        final now = await api.get('/releases/mine');
+        if (now is Map) version = textOf(now['testing'] ?? now['live']);
+      } on ApiProblem {
+        // The strip is as useful without it.
+      }
+      if (mine != _load) return false;
+    }
     _room = test?['isTest'] != true
         ? null
-        : TestRoom(maySwitch: test!['kind'] == 'staff', actingFor: by?['name'] as String?);
+        : TestRoom(maySwitch: test!['kind'] == 'staff', actingFor: by?['name'] as String?,
+            version: version);
     final needs = Welcome(
         identity: steps['identityConfirmed'] != true,
         terms: steps['termsAccepted'] != true,
@@ -543,6 +554,15 @@ class LiveModel extends SampleModel {
       };
 
   @override
+  Future<({num? gst, int? insurance})> usualPrices(String machine) async {
+    final id = _now.modelIds[machine];
+    if (id == null) return (gst: null, insurance: null);
+    final p = await api.get('/sales/products/$id/quote-pricing') as _Row;
+    return (gst: p['gstPercent'] as num?,
+        insurance: ((p['price'] as Map?)?['insuranceAmount'] as num?)?.round());
+  }
+
+  @override
   Future<String?> quotationAsked(Lead l, Quote q) => _save(() => api.post(
       '/sales/leads/${(l as LiveLead).id}/quotations',
       {..._quoteBody(q), 'note': q.note.isEmpty ? null : q.note}));
@@ -605,6 +625,10 @@ class LiveModel extends SampleModel {
             'leaveType':
                 leaveNames.entries.firstWhere((e) => e.value == kind).key,
           }));
+
+  @override
+  Future<String?> openCheckedPaper(String id) => _openFile(
+      'paper', () => api.get('/hr/onboarding/documents/$id/download-url'));
 
   @override
   Future<String?> openPaper(JoiningPapers of, String paper) => _openFile(paper,
@@ -1116,6 +1140,7 @@ class _Loader {
                   (l['quantity'] as num).toInt(), (l['basicPrice'] as num?)?.round()),
           ])
         ..gst = (q['gstPercent'] as num? ?? 18).toDouble()
+        ..gstChosen = q['gstPercent'] != null
         ..tcs = (q['tcsPercent'] as num? ?? 1).toDouble()
         ..rto = (q['registrationRto'] ?? '') as String
         ..extras = (q['focItems'] ?? '') as String
