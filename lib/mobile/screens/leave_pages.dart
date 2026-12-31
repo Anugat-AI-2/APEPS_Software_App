@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
@@ -60,16 +61,12 @@ class LeaveLeft extends StatelessWidget {
   @override
   Widget build(BuildContext context) => rows.isEmpty
       ? const Nothing('No leave is added yet', 'HR adds it for the year')
-      : RowGroup(indent: 66, children: [
-          for (final b in rows)
-            CompactRow(
-                leading: const IconTile(Icons.beach_access_outlined, size: 40),
-                title: '${b['label']}',
-                text: numOf(b['takenDays']) == 0
-                    ? 'None taken' : '${numOf(b['takenDays'])} taken',
-                trailing: Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Text('${numOf(b['balance'])} left', style: AppText.row))),
+      : BlobTiles([
+          for (final (i, b) in rows.indexed)
+            HeroCard('${b['label']}', '${numOf(b['balance'])} left',
+                tone: const [0, 1, 3, 5, 4][i % 5],
+                note: numOf(b['takenDays']) == 0
+                    ? 'None taken' : '${numOf(b['takenDays'])} taken'),
         ]);
 }
 
@@ -365,20 +362,10 @@ class _StaffPageState extends State<StaffPage> {
   Widget build(BuildContext context) {
     final p = widget.person, id = p['id'];
     return JobPage(title: 'Staff', actions: const [], children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
-        child: Row(children: [
-          Monogram('${p['name']}', size: 54),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Parts([
-              Text('${p['name']}', style: AppText.pageTitle),
-              Text('${roleName('${p['role_code']}')}, ${p['unit_name'] ?? 'Head office'}',
-                  style: AppText.body),
-            ]),
-          ),
-        ]),
-      ),
+      HeroCard('', '${p['name']}',
+          leading: Monogram('${p['name']}', size: 54),
+          note: '${roleName('${p['role_code']}')}, ${p['unit_name'] ?? 'Head office'}'),
+      const SizedBox(height: 10),
       RowGroup(indent: 66, children: [
         if (SampleScope.of(context).may('leave.configure'))
           LinkRow(Icons.schedule_rounded, 'Give a shift', 'When their day starts and ends',

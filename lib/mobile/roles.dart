@@ -32,7 +32,7 @@ enum AppPage {
   salesSteps('How selling works', Icons.stairs_rounded, 'The four steps of every lead'),
   checkedVisits('Checked visits', Icons.fact_check_rounded, 'Every visit that was decided'),
   lists('Excel lists', Icons.upload_file_rounded, 'Add many at once'),
-  reminders('Reminders', Icons.alarm_rounded, 'Late work, and who to remind'),
+  reminders('Reminders', Icons.notifications_active_rounded, 'Late work, and who to remind'),
   support('Contact support', Icons.support_agent_rounded, 'Help, or delete your account'),
 
   // For whoever runs the app.

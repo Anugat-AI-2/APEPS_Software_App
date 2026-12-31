@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
 import '../jobs.dart';
+import '../kit.dart';
 import '../roles.dart';
 import '../sample_data.dart';
 import '../theme.dart';
@@ -51,17 +53,14 @@ class _PaymentsTabState extends State<PaymentsTab> {
         PillRow([_all, ...{for (final w in all) deal(w).dealership}],
             selected: _place, onTap: (p) => setState(() => _place = p)),
         const SizedBox(height: 12),
-        if (_part == 1 && dues.isNotEmpty) ...[
-          AppCard(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('Still to come', style: AppText.meta),
-              Text(shortRupees(sum(dues)), style: AppText.display),
-              if (dues.any((w) => w.late))
-                Text('${shortRupees(sum(dues.where((w) => w.late)))} of it is late',
-                    style: AppText.meta.copyWith(color: AppColors.red)),
-            ]),
-          ),
+        if (list.isNotEmpty) ...[
+          HeroCard(_part == 0 ? 'Not confirmed yet' : 'Still to come', shortRupees(sum(list)),
+              icon: Icons.payments_outlined,
+              facts: [
+                ('${list.length}', list.length == 1 ? 'deal' : 'deals'),
+                ('${list.where((w) => w.late).length}', 'late'),
+                (shortRupees(sum(list.where((w) => w.late))), 'late money'),
+              ]),
           const SizedBox(height: 10),
         ],
         if (list.isEmpty)
@@ -199,20 +198,15 @@ class _DealPageState extends State<DealPage> {
                 DealStep.due => '${d.dueText}. ${d.by} is following up.',
               },
               tone: widget.item.late ? Tone.red : Tone.blue),
-          AppCard(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const Text('Still due', style: AppText.meta),
-              Text(shortRupees(d.left), style: AppText.display),
-              const SizedBox(height: 8),
-              ProgressLine(value: share(d.received, d.price), color: AppColors.green),
-              const SizedBox(height: 8),
-              SumRow('Received', rupees(d.received)),
-              SumRow('Agreed price', rupees(d.price)),
-              SumRow('Order', d.machine),
-              SumRow('Sold by', d.by),
-            ]),
-          ),
+          HeroCard('Still due', shortRupees(d.left),
+              icon: Icons.payments_outlined,
+              part: share(d.received, d.price),
+              facts: [
+                (rupees(d.received), 'received'),
+                (rupees(d.price), 'agreed price'),
+              ]),
+          const SizedBox(height: 10),
+          FactGrid([('Order', d.machine), ('Sold by', d.by)]),
           const SizedBox(height: 18),
           if (_takesMoney) ...[
             LabelField('Amount that arrived', _amount,

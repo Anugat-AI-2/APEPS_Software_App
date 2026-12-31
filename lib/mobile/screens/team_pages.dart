@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
@@ -85,16 +86,10 @@ class _TargetsPageState extends State<TargetsPage> {
                     const Nothing('No target is set', 'Your GM sets one for each month',
                         icon: Icons.flag_outlined)
                   else
-                    AppCard(
-                      child: Parts([
-                        GoalRow('Machines sold', numOf(t['achievedUnits']),
-                            numOf(t['unitsTarget']), color: AppColors.green),
-                        GoalRow('Visits that count', numOf(t['achievedVisits']),
-                            numOf(t['visitsTarget'])),
-                        const SizedBox(height: 4),
-                        Text(_left(t), style: AppText.meta),
-                      ]),
-                    ),
+                    HeroCard('', '', goals: [
+                      ('Machines sold', numOf(t['achievedUnits']), numOf(t['unitsTarget'])),
+                      ('Visits that count', numOf(t['achievedVisits']), numOf(t['visitsTarget'])),
+                    ], below: Text(_left(t), style: AppText.meta.copyWith(color: Colors.white))),
                   const GroupTitle('Incentive'),
                   _Tiers(rowsOf(all[1]), sold: t == null ? null : numOf(t['achievedUnits']).toInt()),
                   const GroupTitle('What you earned'),
@@ -155,13 +150,10 @@ class _TeamPageState extends State<TeamPage> {
                     .toList();
                 num sum(String k) => targets.fold(0, (s, t) => s + numOf(t[k]));
                 return Parts([
-                  AppCard(
-                    child: Parts([
-                      GoalRow('Machines, whole team', sum('achievedUnits'), sum('unitsTarget'),
-                          color: AppColors.green),
-                      GoalRow('Visits, whole team', sum('achievedVisits'), sum('visitsTarget')),
-                    ]),
-                  ),
+                  HeroCard('', '', goals: [
+                    ('Machines, whole team', sum('achievedUnits'), sum('unitsTarget')),
+                    ('Visits, whole team', sum('achievedVisits'), sum('visitsTarget')),
+                  ]),
                   GroupTitle('Who has a target',
                       action: SampleScope.of(context).may('sales.set_targets') ? 'Same for all' : null,
                       onAction: () => open(context, _SameTarget(targets, _month))),

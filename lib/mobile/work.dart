@@ -142,6 +142,18 @@ class WorkPage extends StatelessWidget {
       subtitle: open.isEmpty ? 'Nothing is waiting' : '${open.length} waiting for you',
       onHelp: onHelp,
       children: [
+        if (open.isNotEmpty)
+          HeroCard('Waiting for you', '${open.length}',
+              icon: page.icon,
+              part: share(done.length, items.length),
+              facts: [
+                (
+                  '${open.where((w) => w.late).length}',
+                  'late',
+                ),
+                ('${{for (final w in open) w.kind}.length}', 'kinds of work'),
+                ('${done.length}', 'done today'),
+              ]),
         if (open.isEmpty)
           const RowGroup(children: [
             CompactRow(

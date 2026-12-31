@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'roles.dart';
 import 'sample_data.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 /// The colours of one job, so everybody knows their own app at a glance.
 class Hue {
@@ -175,4 +176,101 @@ class BlobTiles extends StatelessWidget {
           ),
         ],
       ]);
+}
+
+/// The first thing to read on a page: one large answer in two colours, then
+/// how far along it is and the smaller numbers next to it.
+class HeroCard extends StatelessWidget {
+  const HeroCard(
+    this.over,
+    this.value, {
+    super.key,
+    this.tone = 0,
+    this.note = '',
+    this.icon,
+    this.leading,
+    this.part,
+    this.goals = const [],
+    this.facts = const [],
+    this.below,
+  });
+
+  /// The small name above the answer. Empty shows none.
+  final String over;
+  final String value, note;
+  final int tone;
+  final IconData? icon;
+  final Widget? leading, below;
+
+  /// Between 0 and 1. Null shows no bar.
+  final double? part;
+
+  /// Name, done and goal; each gets its own bar.
+  final List<(String, num, num)> goals;
+
+  /// Number and what it counts, side by side.
+  final List<(String, String)> facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = BlobCard.ink(tone), dark = ink == Colors.white;
+    final small = AppText.meta.copyWith(color: ink);
+    Widget bar(double v) => ProgressLine(
+        value: v,
+        color: dark ? AppColors.marigold : ink,
+        track: ink.withValues(alpha: dark ? .28 : .18));
+    return BlobCard(
+      tone: tone,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          if (leading case final picture?) ...[picture, const SizedBox(width: 14)],
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (over.isNotEmpty) Overline(over, color: ink),
+              if (value.isNotEmpty)
+                Text(value,
+                    style: (leading == null ? AppText.display : AppText.pageTitle)
+                        .copyWith(color: ink)),
+              if (note.isNotEmpty) Text(note, style: small),
+            ]),
+          ),
+          if (icon case final picture?) ...[
+            const SizedBox(width: 10),
+            Container(
+              width: 44,
+              height: 44,
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+              child: Icon(picture, size: 22, color: AppColors.ink)),
+          ],
+        ]),
+        if (part case final v?) ...[const SizedBox(height: 10), bar(v)],
+        for (final (name, done, goal) in goals) ...[
+          SizedBox(height: name == goals.first.$1 && over.isEmpty && value.isEmpty ? 0 : 10),
+          Row(children: [
+            Expanded(child: Text(name, style: small)),
+            Text(goal == 0 ? '$done, no target' : '$done of $goal',
+                style: AppText.section.copyWith(color: ink)),
+          ]),
+          const SizedBox(height: 5),
+          bar(goal == 0 ? 0 : done / goal),
+        ],
+        if (facts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final (number, name) in facts)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(number, style: AppText.section.copyWith(color: ink)),
+                    Text(name, style: small),
+                  ]),
+                ),
+              ),
+          ]),
+        ],
+        if (below case final more?) ...[const SizedBox(height: 12), more],
+      ]),
+    );
+  }
 }

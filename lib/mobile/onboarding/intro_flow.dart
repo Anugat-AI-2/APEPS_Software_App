@@ -408,17 +408,19 @@ class _IsThisYouState extends State<_IsThisYou> with _Answers {
         Text('Check your details before you go on.',
             style: AppText.body.copyWith(fontSize: 17)),
         const SizedBox(height: 24),
-        AppCard(
+        BlobCard(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
             RoleAvatar(model.role, size: 104),
             const SizedBox(height: 16),
-            Text(model.person, style: AppText.pageTitle, textAlign: TextAlign.center),
+            Text(model.person, style: AppText.pageTitle.copyWith(color: Colors.white),
+                textAlign: TextAlign.center),
             const SizedBox(height: 4),
             Text([
               if (!model.waitsForRole) model.role.label,
               if (model.place.isNotEmpty) model.place,
-            ].join('\n'), style: AppText.body, textAlign: TextAlign.center),
+            ].join('\n'), style: AppText.body.copyWith(color: Colors.white),
+                textAlign: TextAlign.center),
             if (widget.employeeId.isNotEmpty) ...[
               const SizedBox(height: 16),
               StatusPill('Employee ID  ${widget.employeeId}',
