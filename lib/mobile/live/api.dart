@@ -20,6 +20,9 @@ class Api implements Store {
   /// Says who is asking. Changes when somebody else signs in.
   Map<String, String> signIn = const {};
 
+  /// The dealership being worked in, for people who have more than one.
+  String? unit;
+
   /// Set when people really sign in: a fresh proof of who they are.
   Future<Map<String, String>> Function()? proof;
 
@@ -41,13 +44,16 @@ class Api implements Store {
   Future<dynamic> _send(String method, String path,
       [Map<String, Object?>? body]) async {
     final ask = http.Request(method, Uri.parse('$server$path'))
-      ..headers.addAll(proof == null ? signIn : await proof!());
+      ..headers.addAll({
+        ...proof == null ? signIn : await proof!(),
+        'x-unit-id': ?unit,
+      });
     if (body != null) {
       ask
         ..headers['content-type'] = 'application/json'
         ..body = jsonEncode({
           for (final e in body.entries)
-            if (e.value != null) e.key: e.value,
+            if (e.value != null) e.key: e.value is Cleared ? null : e.value,
         });
     }
     final http.Response answer;
@@ -70,6 +76,9 @@ class Api implements Store {
     if (status >= 500) return 'The server has a problem. Please try again later.';
     try {
       final said = (jsonDecode(text) as Map)['detail'];
+      if (said is String && said.toLowerCase().contains('choose the dealership to work in')) {
+        return 'First choose one dealership: open More and tap "All dealerships".';
+      }
       if (said is String && said.trim().isNotEmpty) {
         final plain = said.replaceAll(_id, '').trim();
         return plain[0].toUpperCase() + plain.substring(1);

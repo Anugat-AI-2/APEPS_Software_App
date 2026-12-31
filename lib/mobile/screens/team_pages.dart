@@ -9,6 +9,7 @@ import '../sample_data.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'admin_people.dart';
 
 String _monthAsk(DateTime m) => 'year=${m.year}&month=${m.month}';
 
@@ -130,6 +131,13 @@ class _TeamPageState extends State<TeamPage> {
         title: 'Team and targets',
         subtitle: 'Tap a person to set their target',
         onHelp: widget.onHelp,
+        footer: !SampleScope.of(context).may('sales.manage_directory')
+            ? null
+            : PrimaryButton('Add a person', icon: Icons.person_add_alt_1_rounded,
+                onPressed: () => open(context,
+                    // Who looks after logins has the fuller form.
+                    SampleScope.of(context).may('users.manage')
+                        ? const EditPersonPage() : const _AddSeller())),
         children: [
           MonthSwitch(_month, ahead: 2, onChanged: (m) => setState(() => _month = m)),
           Loaded(
@@ -154,7 +162,9 @@ class _TeamPageState extends State<TeamPage> {
                       GoalRow('Visits, whole team', sum('achievedVisits'), sum('visitsTarget')),
                     ]),
                   ),
-                  const GroupTitle('Who has a target'),
+                  GroupTitle('Who has a target',
+                      action: SampleScope.of(context).may('sales.set_targets') ? 'Same for all' : null,
+                      onAction: () => open(context, _SameTarget(targets, _month))),
                   RowGroup(indent: 66, children: [
                     for (final t in targets)
                       LinkRow(Icons.person_rounded, '${t['employeeName']}',
@@ -185,6 +195,133 @@ class _TeamPageState extends State<TeamPage> {
               }),
         ],
       );
+}
+
+/// One target for many people, sent in one go.
+class _SameTarget extends StatefulWidget {
+  const _SameTarget(this.people, this.month);
+  final List<Json> people;
+  final DateTime month;
+  @override
+  State<_SameTarget> createState() => _SameTargetState();
+}
+
+class _SameTargetState extends State<_SameTarget> {
+  final _units = TextEditingController(), _visits = TextEditingController();
+  late final _for = {for (final p in widget.people) '${p['employeeId']}'};
+
+  @override
+  void dispose() {
+    _units.dispose();
+    _visits.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final units = int.tryParse(_units.text), visits = int.tryParse(_visits.text);
+    final ready = units != null && visits != null && _for.isNotEmpty;
+    return JobPage(
+      title: 'Same target for all',
+      actions: [
+        PrimaryButton('Save for ${peopleText(_for.length)}',
+            onPressed: !ready
+                ? null
+                : () => send(context, close: true, done: 'Targets saved',
+                    (s) => s.post('/sales/monthly-targets/bulk', {
+                          'rows': [
+                            for (final p in widget.people)
+                              if (_for.contains('${p['employeeId']}'))
+                                {'employee': p['employeeCode'] ?? p['employeeName'],
+                                  'year': widget.month.year, 'month': widget.month.month,
+                                  'unitsTarget': units, 'visitsTarget': visits},
+                          ],
+                          'dryRun': false,
+                        }))),
+      ],
+      children: [
+        Text(monthName(widget.month), style: AppText.pageTitle),
+        const SizedBox(height: 14),
+        LabelField('Machines to sell, each', _units, number: true, onChanged: () => setState(() {})),
+        LabelField('Visits to make, each', _visits, number: true, onChanged: () => setState(() {})),
+        const GroupTitle('For whom?'),
+        RowGroup(children: [
+          for (final p in widget.people)
+            CheckboxListTile(
+                value: _for.contains('${p['employeeId']}'),
+                title: Text('${p['employeeName']}', style: AppText.row),
+                subtitle: Text('${p['unitsTarget']} machines and ${p['visitsTarget']} visits now',
+                    style: AppText.meta),
+                onChanged: (on) => setState(() => on == true
+                    ? _for.add('${p['employeeId']}') : _for.remove('${p['employeeId']}'))),
+        ]),
+      ],
+    );
+  }
+}
+
+/// The GM can add people to their own sales team.
+class _AddSeller extends StatefulWidget {
+  const _AddSeller();
+  @override
+  State<_AddSeller> createState() => _AddSellerState();
+}
+
+class _AddSellerState extends State<_AddSeller> {
+  final _boxes = {
+    for (final k in ['name', 'employeeId', 'email', 'phone', 'location']) k: TextEditingController(),
+  };
+  bool _desk = false;
+
+  @override
+  void dispose() {
+    for (final c in _boxes.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    String at(String k) => _boxes[k]!.text.trim();
+    final ready = at('name').isNotEmpty && at('employeeId').isNotEmpty && at('email').contains('@');
+    void again() => setState(() {});
+    return JobPage(
+      title: 'Add a person',
+      actions: [
+        PrimaryButton(ready ? 'Add ${at('name')}' : 'Fill in the first three',
+            onPressed: !ready
+                ? null
+                : () => send(context, close: true, done: '${at('name')} is on your team',
+                        (s) async {
+                      try {
+                        await s.post('/sales/team-users', {
+                          for (final k in _boxes.keys) if (at(k).isNotEmpty) k: at(k),
+                          'role': _desk ? 'sales_executive' : 'sales_manager',
+                        });
+                      } on ApiProblem catch (e) {
+                        // The server refuses this to a GM for now.
+                        throw e.status != 403 ? e : const ApiProblem(
+                            'The server does not let you add people yet. '
+                            'Ask the administrator or the CEO to add them.', 403);
+                      }
+                    })),
+      ],
+      children: [
+        LabelField('Full name', _boxes['name']!, onChanged: again),
+        LabelField('Employee ID', _boxes['employeeId']!, capitals: true, onChanged: again),
+        LabelField('Work email', _boxes['email']!, email: true, onChanged: again,
+            help: 'They sign in with it.'),
+        LabelField('Mobile number', _boxes['phone']!, number: true),
+        LabelField('Town', _boxes['location']!),
+        const Text('What will they do?', style: AppText.row),
+        const SizedBox(height: 8),
+        PillRow(const ['Visit customers', 'Work at the desk'],
+            selected: _desk ? 'Work at the desk' : 'Visit customers',
+            onTap: (t) => setState(() => _desk = t == 'Work at the desk')),
+      ],
+    );
+  }
 }
 
 class _PersonTarget extends StatefulWidget {
@@ -225,6 +362,16 @@ class _PersonTargetState extends State<_PersonTarget> {
                             'month': widget.month.month, 'unitsTarget': units,
                             'visitsTarget': visits,
                           }))),
+        if (SampleScope.of(context).may('sales.manage_directory') &&
+            t['employeeId'] != SampleScope.of(context).personId)
+          QuietButton('Take off the team', () async {
+            if (await sure(context, 'Take $name off the team?',
+                    'They cannot sign in any more. Their leads and visits stay.', 'Take them off') &&
+                context.mounted) {
+              await send(context, close: true, done: '$name is off the team',
+                  (s) => s.post('/sales/team-users/${Uri.encodeComponent('${t['employeeId']}')}/deactivate'));
+            }
+          }),
       ],
       children: [
         Row(children: [
@@ -342,12 +489,18 @@ class _PricesPageState extends State<PricesPage> {
         title: 'Products and prices',
         subtitle: 'What each machine costs',
         onHelp: widget.onHelp,
+        footer: !SampleScope.of(context).may('sales.manage_prices')
+            ? null
+            : PrimaryButton('Add a machine', icon: Icons.add_rounded,
+                onPressed: () => open(context, const _AddMachine())),
         children: [
           SearchField(hint: 'Find a machine', onChanged: (q) => setState(() => _query = q)),
           const SizedBox(height: 10),
           Loaded(
               load: (s) => Future.wait([
                 s.get('/sales/products?includeInactive=true'), s.get('/sales/gst-rates'),
+                if (SampleScope.of(context).may('sales.manage_prices')) s.get('/sales/product-settings')
+                else Future.value(const []),
               ]),
               builder: (context, all) {
                 final rates = rowsOf(all[1]);
@@ -360,6 +513,11 @@ class _PricesPageState extends State<PricesPage> {
                         rates.isEmpty ? 'GST is not set' : 'GST is ${numOf(rates.first['ratePercent'])}%',
                         rates.isEmpty ? 'Tap to set it' : 'Since ${plainDate(rates.first['validFrom'])}',
                         tone: Tone.amber, onTap: () => open(context, const _GstPage())),
+                    if (SampleScope.of(context).may('sales.manage_prices'))
+                      LinkRow(Icons.rule_rounded, 'Price outside the limits',
+                          rowsOf(all[2]).any((r) => r['outOfRangeRule'] == 'gm_approval')
+                              ? 'The GM decides' : 'Not allowed',
+                          onTap: () => _limits(context)),
                   ]),
                   for (final kind in {for (final p in found) '${p['category'] ?? 'Machines'}'}) ...[
                     GroupTitle(kind),
@@ -385,6 +543,84 @@ class _PricesPageState extends State<PricesPage> {
       );
 }
 
+Future<void> _limits(BuildContext context) async {
+  final rule = await pickOne(context, 'A price below the lowest or above the highest?', const [
+    Choice('block', 'Not allowed', 'The quotation cannot be saved', Icons.block_rounded),
+    Choice('gm_approval', 'The GM decides', 'It waits in Approvals', Icons.verified_outlined),
+  ]);
+  if (rule == null || !context.mounted) return;
+  await send(context, done: 'Saved: ${rule.title.toLowerCase()}',
+      (s) => s.post('/sales/product-settings', {'outOfRangeRule': rule.value}));
+}
+
+class _AddMachine extends StatefulWidget {
+  const _AddMachine();
+  @override
+  State<_AddMachine> createState() => _AddMachineState();
+}
+
+class _AddMachineState extends State<_AddMachine> {
+  final _name = TextEditingController(), _kind = TextEditingController(),
+      _version = TextEditingController();
+
+  @override
+  void dispose() {
+    for (final c in [_name, _kind, _version]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _name.text.trim(), kind = _kind.text.trim(), version = _version.text.trim();
+    void again() => setState(() {});
+    return JobPage(title: 'Add a machine', actions: [
+      PrimaryButton('Add it',
+          onPressed: name.isEmpty || kind.isEmpty
+              ? null
+              : () => send(context, close: true, done: '$name added. Now set its price.',
+                  (s) => s.post('/sales/products', {
+                        'name': name, 'category': kind, if (version.isNotEmpty) 'version': version,
+                      }))),
+    ], children: [
+      LabelField('Name', _name, hint: 'Ajax Self Loading Mixer', onChanged: again),
+      LabelField('Kind', _kind, hint: 'Self Loading Mixer', onChanged: again),
+      LabelField('Version', _version, hint: 'SL 2.5, optional'),
+      const Notice(Icons.upload_file_rounded, 'Many at once? Use Excel lists in More.', tone: Tone.blue),
+    ]);
+  }
+}
+
+/// Adds, changes or takes away the picture of a machine.
+Future<void> _picture(BuildContext context, Json product, bool has) async {
+  final how = await pickOne(context, 'Picture of this machine', [
+    const Choice('camera', 'Take a photo', '', Icons.photo_camera_outlined),
+    const Choice('gallery', 'Choose from the phone', '', Icons.photo_library_outlined),
+    if (has) const Choice('', 'Take the picture away', '', Icons.delete_outline_rounded),
+  ]);
+  if (how == null || !context.mounted) return;
+  final at = '/sales/products/${Uri.encodeComponent('${product['id']}')}/image';
+  if (how.value.isEmpty) {
+    await send(context, done: 'Picture taken away', (s) => s.post(at, const {'objectKey': Cleared()}));
+    return;
+  }
+  final PaperFile? file;
+  try {
+    file = await SampleScope.of(context).choosePaper(how.value, '${product['name']}');
+  } catch (_) {
+    if (context.mounted) showNote(context, 'The picture could not be opened.');
+    return;
+  }
+  if (file == null || !context.mounted) return;
+  final f = file;
+  if (f.type != 'image/jpeg') return showNote(context, 'Please choose a photo.');
+  await send(context, done: 'Picture saved', (s) async => s.post(at, {
+        'objectKey': await s.sendFile('/media/presign-upload',
+            {'category': 'product-image', 'contentType': f.type}, f.type, f.bytes),
+      }));
+}
+
 class _ProductPage extends StatelessWidget {
   const _ProductPage(this.product);
   final Json product;
@@ -398,10 +634,11 @@ class _ProductPage extends StatelessWidget {
               s.get('/sales/products?includeInactive=true'),
             ]),
         builder: (context, all) => _page(context, rowsOf(all[0]), may,
+            rowsOf(all[1]).where((o) => o['id'] == p['id']).firstOrNull ?? p,
             rowsOf(all[1]).every((o) => o['id'] != p['id'] || o['isActive'] != false)));
   }
 
-  Widget _page(BuildContext context, List<Json> old, bool may, bool sold) {
+  Widget _page(BuildContext context, List<Json> old, bool may, Json product, bool sold) {
     final now = old.firstOrNull;
     String money(String k) => now?[k] == null ? '' : rupees(numOf(now![k]));
     return JobPage(
@@ -426,6 +663,24 @@ class _ProductPage extends StatelessWidget {
               borderRadius: BorderRadius.circular(18),
               child: Image.network('${product['imageUrl']}', height: 170, fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => const SizedBox.shrink())),
+          const SizedBox(height: 12),
+        ],
+        if (may) ...[
+          RowGroup(children: [
+            LinkRow(Icons.photo_camera_outlined,
+                textOf(product['imageUrl']).isEmpty ? 'Add a picture' : 'Change the picture',
+                'It helps the team show it', onTap: () =>
+                    _picture(context, product, textOf(product['imageUrl']).isNotEmpty)),
+            LinkRow(Icons.delete_outline_rounded, 'Delete this machine', 'Only when nobody used it',
+                tone: Tone.red, onTap: () async {
+              if (await sure(context, 'Delete ${product['name']}?',
+                      'If it is in a lead or quotation, stop selling it instead.', 'Delete') &&
+                  context.mounted) {
+                await send(context, close: true, done: '${product['name']} deleted',
+                    (s) => s.delete('/sales/products/${Uri.encodeComponent('${product['id']}')}'));
+              }
+            }),
+          ]),
           const SizedBox(height: 12),
         ],
         if (!sold) ...[

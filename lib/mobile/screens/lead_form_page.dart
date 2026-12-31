@@ -449,6 +449,8 @@ class _TenderPageState extends State<_TenderPage> {
       title: 'Tender',
       actions: [
         if (may) PrimaryButton('Give it out', icon: Icons.send_rounded, onPressed: _give),
+        if (SampleScope.of(context).may('sales.manage_tenders'))
+          QuietButton('Change the details', () => open(context, _AddTender(t))),
       ],
       children: [
         Padding(
@@ -466,6 +468,15 @@ class _TenderPageState extends State<_TenderPage> {
           ('Won on', plainDate(t['order_date'])),
           ('Speak to', textOf(t['contact_person'])),
         ]),
+        if (t['is_existing_customer'] != true && t['matched_customer_id'] == null &&
+            SampleScope.of(context).may('customers.manage_master')) ...[
+          const SizedBox(height: 12),
+          RowGroup(children: [
+            LinkRow(Icons.apartment_rounded, 'Make them a customer', 'Adds them to the customer list',
+                onTap: () => send(context, close: true, done: '${t['awardee']} is a customer now',
+                    (s) => s.post('/sales/customers/from-tender', {'tenderId': t['id']}))),
+          ]),
+        ],
         if (textOf(t['contact_no']).isNotEmpty) ...[
           const SizedBox(height: 12),
           Row(children: [
@@ -516,16 +527,17 @@ class _TenderPageState extends State<_TenderPage> {
 }
 
 class _AddTender extends StatefulWidget {
-  const _AddTender();
+  const _AddTender([this.old]);
+  final Json? old;
   @override
   State<_AddTender> createState() => _AddTenderState();
 }
 
 class _AddTenderState extends State<_AddTender> {
-  final _boxes = {
+  late final _boxes = {
     for (final k in ['awardee', 'title', 'division', 'location', 'order_value_cr',
       'contact_person', 'contact_no'])
-      k: TextEditingController(),
+      k: TextEditingController(text: textOf(widget.old?[k])),
   };
 
   @override
@@ -538,13 +550,27 @@ class _AddTenderState extends State<_AddTender> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = _boxes['awardee']!.text.trim().isNotEmpty;
+    final ready = _boxes['awardee']!.text.trim().isNotEmpty, pages = Navigator.of(context);
     Widget box(String key, String label, {bool number = false}) =>
         LabelField(label, _boxes[key]!, number: number, onChanged: () => setState(() {}));
-    return JobPage(title: 'Add a tender', actions: [
+    final old = widget.old;
+    return JobPage(title: old == null ? 'Add a tender' : 'Change the tender', actions: [
       PrimaryButton(ready ? 'Save tender' : 'Write who won it',
           onPressed: !ready
               ? null
+              : old != null
+              ? () async {
+                  final changes = {
+                    for (final e in _boxes.entries)
+                      if (e.value.text.trim() != textOf(old[e.key])) e.key: e.value.text.trim(),
+                  };
+                  // Back to the list: the page under this one shows the old words.
+                  if (await send(context, close: true, done: 'Tender saved', (s) async {
+                    if (changes.isNotEmpty) await s.patch('/sales/tenders/${old['id']}', changes);
+                  })) {
+                    pages.pop();
+                  }
+                }
               : () => send(context, close: true, done: 'Tender added',
                   (s) => s.post('/sales/tenders', {
                         for (final e in _boxes.entries)

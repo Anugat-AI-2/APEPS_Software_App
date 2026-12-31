@@ -58,6 +58,9 @@ dependencies:
   # The company sign-in, and speaking to the assistant.
   amazon_cognito_identity_dart_2: ^4.0.0
   speech_to_text: ^7.3.0
+  # Reading an Excel list on the phone.
+  archive: ^4.0.0
+  xml: ^6.5.0
 
 dev_dependencies:
   flutter_test:

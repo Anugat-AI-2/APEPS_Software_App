@@ -7,6 +7,10 @@ import 'onboarding/tour.dart';
 import 'roles.dart';
 import 'sample_data.dart';
 import 'screens/account_pages.dart';
+import 'screens/admin_console.dart';
+import 'screens/admin_people.dart';
+import 'screens/list_pages.dart';
+import 'screens/sales_more_pages.dart';
 import 'screens/analytics_tab.dart';
 import 'screens/attendance_tab.dart';
 import 'screens/calendar_tab.dart';
@@ -276,6 +280,19 @@ Widget samplePage(BuildContext context, AppPage page) => switch (page) {
       AppPage.assistant => AssistantPage(onHelp: () => openHelp(context)),
       AppPage.videos => VideosPage(onHelp: () => openHelp(context)),
       AppPage.people => PeoplePage(onHelp: () => openHelp(context)),
+      AppPage.salesNumbers => SalesNumbersPage(onHelp: () => openHelp(context)),
+      AppPage.salesSteps => SalesStepsPage(onHelp: () => openHelp(context)),
+      AppPage.checkedVisits => CheckedVisitsPage(onHelp: () => openHelp(context)),
+      AppPage.lists => ListsPage(onHelp: () => openHelp(context)),
+      AppPage.reminders => RemindersPage(onHelp: () => openHelp(context)),
+      AppPage.support => SupportPage(onHelp: () => openHelp(context)),
+      AppPage.logins => LoginsPage(onHelp: () => openHelp(context)),
+      AppPage.places => PlacesPage(onHelp: () => openHelp(context)),
+      AppPage.roles => RolesPage(onHelp: () => openHelp(context)),
+      AppPage.plan => PlanPage(onHelp: () => openHelp(context)),
+      AppPage.helpDesk => HelpDeskPage(onHelp: () => openHelp(context)),
+      AppPage.testRoom => TestRoomPage(onHelp: () => openHelp(context)),
+      AppPage.releases => ReleasesPage(onHelp: () => openHelp(context)),
       AppPage.profile => ProfilePage(onHelp: () => openHelp(context)),
       _ => WorkPage(page, onHelp: () => openHelp(context)),
     };

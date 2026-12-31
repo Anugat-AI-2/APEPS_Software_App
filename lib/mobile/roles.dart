@@ -28,13 +28,48 @@ enum AppPage {
   assistant('Ask APEPS', Icons.auto_awesome_rounded, 'Ask by typing or speaking'),
   videos('How-to videos', Icons.play_circle_rounded, 'Sales, Finance and HR'),
   people('My Hiralal', Icons.account_tree_rounded, 'Who reports to whom'),
+  salesNumbers('Sales numbers', Icons.insights_rounded, 'Won, open and lost, by person'),
+  salesSteps('How selling works', Icons.stairs_rounded, 'The four steps of every lead'),
+  checkedVisits('Checked visits', Icons.fact_check_rounded, 'Every visit that was decided'),
+  lists('Excel lists', Icons.upload_file_rounded, 'Add many at once'),
+  reminders('Reminders', Icons.alarm_rounded, 'Late work, and who to remind'),
+  support('Contact support', Icons.support_agent_rounded, 'Help, or delete your account'),
+
+  // For whoever runs the app.
+  logins('Staff and logins', Icons.manage_accounts_rounded, 'Who can use the app'),
+  places('Dealerships', Icons.storefront_rounded, 'Each place and its departments'),
+  roles('Roles and permissions', Icons.admin_panel_settings_rounded, 'What each job may do'),
+  plan('Plan and bill', Icons.credit_card_rounded, 'Logins, use and invoices'),
+  helpDesk('Ask APEPS desk', Icons.contact_support_rounded, 'Questions people sent you'),
+  testRoom('Test room', Icons.science_rounded, 'Try things with made-up data'),
+  releases('Releases', Icons.rocket_launch_rounded, 'Give new things to everyone'),
   profile('Profile', Icons.person_rounded, 'Your details and password'),
   more('More', Icons.menu_rounded, '');
 
   const AppPage(this.label, this.icon, this.about);
 
   /// Fits under the icon in the bottom bar.
-  String get tab => this == leave ? 'Leave' : label;
+  String get tab => switch (this) {
+        leave => 'Leave',
+        logins => 'Logins',
+        places => 'Places',
+        helpDesk => 'Help desk',
+        _ => label,
+      };
+
+  /// What somebody must be allowed to do to see it in More.
+  Set<String> get needs => switch (this) {
+        logins => const {'users.manage'},
+        places => const {'org.configure'},
+        roles => const {'roles.manage'},
+        plan => const {'billing.read'},
+        helpDesk => const {'admin.console'},
+        testRoom => const {'test.manage'},
+        checkedVisits => const {'sales.verify_visit_gm', 'sales.verify_visit_hr'},
+        lists => const {'sales.manage_tenders', 'customers.manage_master', 'sales.manage_prices',
+          'sales.set_targets'},
+        _ => const {},
+      };
   final String label, about;
   final IconData icon;
 }
@@ -45,22 +80,26 @@ enum AppRole {
   salesManager('Sales Manager', 'Rajat Sharma', 'Raipur',
       'Visits customers and closes deals',
       [AppPage.home, AppPage.sales, AppPage.tasks, AppPage.calendar],
-      [AppPage.leave, AppPage.approvals, AppPage.targets, AppPage.customers,
-        AppPage.prices, AppPage.myPapers]),
+      [AppPage.leave, AppPage.approvals, AppPage.targets, AppPage.salesNumbers, AppPage.customers,
+        AppPage.prices, AppPage.salesSteps, AppPage.myPapers]),
   coordinator('Sales Coordinator', 'Pooja Sahu', 'Raipur',
       'Prepares quotations and loads tenders',
       [AppPage.home, AppPage.quotations, AppPage.leads, AppPage.tasks],
-      [AppPage.tenders, AppPage.customers, AppPage.prices, AppPage.calendar, AppPage.leave,
+      [AppPage.tenders, AppPage.customers, AppPage.lists, AppPage.prices, AppPage.salesNumbers,
+        AppPage.salesSteps, AppPage.calendar, AppPage.leave,
         AppPage.myPapers]),
   gmSales('GM - Sales', 'Meera Iyer', 'Raipur',
       'Runs the sales team',
       [AppPage.home, AppPage.sales, AppPage.approvals, AppPage.tasks],
-      [AppPage.team, AppPage.tenders, AppPage.customers, AppPage.prices, AppPage.calendar, AppPage.leave,
+      [AppPage.team, AppPage.salesNumbers, AppPage.checkedVisits, AppPage.tenders,
+        AppPage.customers, AppPage.prices, AppPage.lists, AppPage.salesSteps, AppPage.reminders,
+        AppPage.calendar, AppPage.leave,
         AppPage.myPapers]),
   finance('Finance Manager', 'Vikram Jain', 'All dealerships',
       'Confirms deals and payments',
       [AppPage.home, AppPage.payments, AppPage.tasks, AppPage.calendar],
-      [AppPage.paperwork, AppPage.customers, AppPage.prices, AppPage.leave,
+      [AppPage.paperwork, AppPage.customers, AppPage.prices, AppPage.lists, AppPage.reminders,
+        AppPage.leave,
         AppPage.myPapers]),
   financeStaff('Finance Executive', 'Rohit Verma', 'All dealerships',
       'Records payments and paperwork',
@@ -70,12 +109,20 @@ enum AppRole {
   hr('HR & Admin Manager', 'Neha Gupta', 'All dealerships',
       'Attendance, leave and documents',
       [AppPage.home, AppPage.attendance, AppPage.approvals, AppPage.tasks],
-      [AppPage.directory, AppPage.leaveRules, AppPage.calendar]),
+      [AppPage.directory, AppPage.leaveRules, AppPage.checkedVisits, AppPage.reminders,
+        AppPage.calendar]),
   ceo('Managing Director / CEO', 'Arvind Mehta', 'Whole company',
       'Sees everything, final approvals',
       [AppPage.home, AppPage.sales, AppPage.approvals, AppPage.analytics],
-      [AppPage.tasks, AppPage.team, AppPage.tenders, AppPage.customers, AppPage.prices,
-        AppPage.directory, AppPage.leaveRules, AppPage.calendar]),
+      [AppPage.tasks, AppPage.calendar, AppPage.reminders, AppPage.salesNumbers, AppPage.team,
+        AppPage.tenders, AppPage.customers, AppPage.prices, AppPage.lists, AppPage.salesSteps,
+        AppPage.directory, AppPage.leaveRules, AppPage.logins, AppPage.places, AppPage.roles,
+        AppPage.plan, AppPage.helpDesk]),
+  admin('Administrator', 'Kavya Nair', 'Whole company',
+      'Adds people and runs the app',
+      [AppPage.home, AppPage.logins, AppPage.places, AppPage.helpDesk],
+      [AppPage.roles, AppPage.plan, AppPage.salesNumbers, AppPage.testRoom, AppPage.releases,
+        AppPage.reminders, AppPage.tasks, AppPage.calendar]),
   staff('Team member', 'Deepak Nishad', 'Raipur',
       'Service, stores, drivers and others',
       [AppPage.home, AppPage.tasks, AppPage.calendar, AppPage.leave],
@@ -97,6 +144,7 @@ enum AppRole {
         'finance_executive' => financeStaff,
         'hr_manager' => hr,
         'ceo' => ceo,
+        'administrator' || 'admin' => admin,
         'pending' || '' => null,
         _ => staff,
       };
@@ -113,11 +161,12 @@ enum AppRole {
     AppPage.assistant,
     AppPage.videos,
     AppPage.people,
+    AppPage.support,
     AppPage.profile,
   ];
 
-  /// HR marks everyone's attendance. HR and the CEO are not marked.
-  bool get isMarked => this != hr && this != ceo;
+  /// HR marks everyone's attendance, but not HR, the CEO and whoever runs the app.
+  bool get isMarked => this != hr && this != ceo && this != admin;
 
   /// Only the person who visits customers can book and log visits.
   bool get visits => this == salesManager;

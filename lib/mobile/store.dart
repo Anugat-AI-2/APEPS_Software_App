@@ -11,6 +11,11 @@ class ApiProblem implements Exception {
   String toString() => text;
 }
 
+/// Sent as "none". A plain null is left out of what is sent.
+class Cleared {
+  const Cleared();
+}
+
 /// Where the newer pages read and write: the APEPS server, or a stand-in with
 /// made-up data that gives the same answers. So each page is written once.
 abstract interface class Store {

@@ -10,6 +10,8 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../work.dart';
+import 'help_page.dart';
+import 'sales_more_pages.dart';
 
 enum _Step { signIn, firstPassword, email, code }
 
@@ -295,6 +297,8 @@ class ProfilePage extends StatelessWidget {
         }),
         LinkRow(Icons.gavel_rounded, 'Terms of use', 'Opens the website',
             onTap: () => openLink(context, model.webPage('terms'))),
+        LinkRow(Icons.support_agent_rounded, 'Contact support', 'Help, or delete your account',
+            onTap: () => open(context, SupportPage(onHelp: () => openHelp(context)))),
         LinkRow(Icons.privacy_tip_outlined, 'Privacy', 'What we keep about you',
             onTap: () => openLink(context, model.webPage('privacy'))),
         if (model.accounts != null)

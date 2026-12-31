@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'accounts.dart';
 import 'dates.dart';
 import 'jobs.dart';
+import 'kit.dart' show Choice;
 import 'roles.dart';
 import 'sample_store.dart';
 import 'store.dart';
@@ -265,6 +266,7 @@ class SampleModel extends ChangeNotifier {
   /// The server's names for what a role may do.
   bool may(String what) => _mayDo[what]?.contains(role) ?? false;
   static const _sellers = {AppRole.salesManager, AppRole.coordinator, AppRole.gmSales, AppRole.ceo};
+  static const _runners = {AppRole.admin, AppRole.ceo};
   static const _bosses = {AppRole.gmSales, AppRole.ceo};
   static const _mayDo = {
     'sales.create_lead': _sellers,
@@ -276,6 +278,17 @@ class SampleModel extends ChangeNotifier {
     'customers.manage_master': {..._bosses, AppRole.coordinator},
     'leave.configure': {AppRole.hr, AppRole.ceo},
     'leave.grant': {AppRole.hr, AppRole.ceo},
+    'sales.verify_visit_gm': {AppRole.gmSales},
+    'sales.verify_visit_hr': {AppRole.hr},
+    'sales.manage_workflow': _bosses,
+    'sales.approve_lead': _bosses,
+    'sales.manage_directory': _bosses,
+    'users.manage': _runners,
+    'org.configure': _runners,
+    'roles.manage': _runners,
+    'billing.read': _runners,
+    'admin.console': _runners,
+    'test.manage': {AppRole.admin},
     'tasks.assign': {AppRole.salesManager, AppRole.gmSales, AppRole.finance, AppRole.hr,
       AppRole.ceo},
   };
@@ -362,6 +375,9 @@ class SampleModel extends ChangeNotifier {
       ];
 
   /// [from] is camera, gallery or pdf.
+  /// An Excel or CSV list from the phone.
+  Future<PaperFile?> chooseList() async => PaperFile('list.csv', 'text/csv',
+      Uint8List.fromList('Model,Category,Version\nHaul Truck 60,Trucks,60 t\n'.codeUnits));
   Future<PaperFile?> choosePaper(String from, String name) async =>
       PaperFile('$name.jpg', 'image/jpeg', Uint8List(0));
 
@@ -400,6 +416,23 @@ class SampleModel extends ChangeNotifier {
     for (final e in events) {
       if (e.lead == old) e.lead = now;
     }
+  }
+
+  /// The dealership being worked in. Null is all of them.
+  String? workplace;
+
+  /// Some people work for more than one dealership.
+  bool get placesToChoose =>
+      role == AppRole.ceo || role == AppRole.admin || role.isFinance || role == AppRole.hr;
+  Future<List<Choice<String>>> workplaces() async => [
+        const Choice('', 'All dealerships', '', Icons.apartment_rounded),
+        for (final u in rowsOf((await store.get('/org') as Json)['units']))
+          Choice('${u['id']}', '${u['name']}', '', Icons.storefront_rounded),
+      ];
+  void workAt(String? id, String name) {
+    workplace = id == null ? null : name;
+    saves++;
+    notifyListeners();
   }
 
   /// Whose app this is. Changed with "View as".
@@ -501,6 +534,7 @@ class SampleModel extends ChangeNotifier {
 
   void viewAs(AppRole r) {
     role = r;
+    workplace = null;
     tab = 0;
     notifyListeners();
   }
@@ -902,6 +936,10 @@ class SampleModel extends ChangeNotifier {
       TaskItem('File the Hasdeo invoice', 'From Vikram, Finance', 'Today, 4:00 pm',
           TaskGroup.today, 16 * 60),
     ],
+    AppRole.admin: [
+      TaskItem('Give logins to the new Bhilai team', 'From the CEO', 'Today, 4:00 pm',
+          TaskGroup.today, 16 * 60),
+    ],
     AppRole.staff: [
       TaskItem('Service the mixer at Siltara', 'From Meera, GM Sales', 'Today, 2:00 pm',
           TaskGroup.today, 14 * 60),
@@ -1011,13 +1049,13 @@ class SampleModel extends ChangeNotifier {
               AppPage.analytics),
           leftStat('Approvals', AppPage.approvals),
         ],
-      AppRole.staff => [work],
+      AppRole.staff || AppRole.admin => [work],
     };
   }
 
   /// Lists to read under the work.
   List<Facts> get facts => switch (role) {
-        AppRole.salesManager || AppRole.staff => const [],
+        AppRole.salesManager || AppRole.staff || AppRole.admin => const [],
         AppRole.coordinator => const [
             Facts('New tenders', [
               Fact('Road widening, Dhamtari', '₹42 Cr', 'Public Works, not given to anyone'),

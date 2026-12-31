@@ -112,6 +112,39 @@ Future<bool> send(BuildContext context, Future<void> Function(Store) work,
 Future<T?> open<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
 
+/// Asks once before something that is hard to take back.
+Future<bool> sure(BuildContext context, String title, String text, String button) async =>
+    await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (sheet) => SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Parts([
+                Text(title, style: AppText.pageTitle),
+                const SizedBox(height: 6),
+                Text(text, style: AppText.body),
+                const SizedBox(height: 16),
+                PrimaryButton(button, onPressed: () => Navigator.of(sheet).pop(true)),
+                TextButton(
+                    onPressed: () => Navigator.of(sheet).pop(false), child: const Text('Not now')),
+              ]),
+            )) ??
+    false;
+
+/// One answer for a page that is already open. Says why when there is none.
+Future<dynamic> ask(BuildContext context, String path) async {
+  try {
+    return await SampleScope.of(context).store.get(path);
+  } on ApiProblem catch (e) {
+    if (context.mounted) showNote(context, e.text);
+    return null;
+  }
+}
+
+/// "3 people", "1 person".
+String peopleText(num n) => '$n ${n == 1 ? 'person' : 'people'}';
+
 /// Parts of a page under each other.
 class Parts extends StatelessWidget {
   const Parts(this.children, {super.key});

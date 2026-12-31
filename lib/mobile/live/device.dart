@@ -50,6 +50,13 @@ Future<PdfFile?> pdfFromPhone() async {
   return file?.bytes == null ? null : PdfFile(file!.name, file.bytes);
 }
 
+Future<PaperFile?> listFromPhone() async {
+  final found = await files.FilePicker.pickFiles(
+      type: files.FileType.custom, allowedExtensions: ['xlsx', 'csv'], withData: true);
+  final file = found?.files.firstOrNull;
+  return file?.bytes == null ? null : PaperFile(file!.name, '', file.bytes!);
+}
+
 Future<PaperFile?> paperFromPhone(String from) async {
   if (from == 'pdf') {
     final pdf = await pdfFromPhone();

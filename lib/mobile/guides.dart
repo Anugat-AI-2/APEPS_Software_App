@@ -298,6 +298,53 @@ const guides = <Guide>[
     ],
   ),
   Guide(
+    id: 'person', title: 'Add a person to the app',
+    icon: Icons.person_add_alt_1_outlined, place: AppPage.logins,
+    roles: {AppRole.admin, AppRole.ceo}, words: 'login user staff invite new join email',
+    steps: [
+      GuideStep(Icons.person_add_alt_1_outlined, 'Tap "Add a person"',
+          'Write their name, employee ID, work email and mobile number.'),
+      GuideStep(Icons.badge_outlined, 'Choose the job role',
+          'It decides what they see in the app.'),
+      GuideStep(Icons.forward_to_inbox_outlined, 'They get an email',
+          'They sign in with it. If it is lost, open the person and send it again.'),
+    ],
+  ),
+  Guide(
+    id: 'place', title: 'Add a dealership',
+    icon: Icons.storefront_outlined, place: AppPage.places,
+    roles: {AppRole.admin, AppRole.ceo}, words: 'unit branch department office new',
+    steps: [
+      GuideStep(Icons.add_business_outlined, 'Tap "Add a dealership"', 'Write its name.'),
+      GuideStep(Icons.groups_outlined, 'Choose its departments', 'Such as Sales, Service and Parts.'),
+      GuideStep(Icons.manage_accounts_outlined, 'Put people in it',
+          'Open a person in Staff and logins, then change where they work.'),
+    ],
+  ),
+  Guide(
+    id: 'stop', title: 'Stop a login',
+    icon: Icons.block_rounded, place: AppPage.logins,
+    roles: {AppRole.admin, AppRole.ceo}, words: 'leave left resign deactivate remove lost phone',
+    steps: [
+      GuideStep(Icons.search_rounded, 'Find the person', 'In Staff and logins.'),
+      GuideStep(Icons.block_rounded, 'Tap "Stop this login"', 'They cannot sign in any more.'),
+      GuideStep(Icons.inventory_2_outlined, 'Their work stays',
+          'Leads, visits and tasks are not deleted. You can start the login again.'),
+    ],
+  ),
+  Guide(
+    id: 'list', title: 'Add many from Excel',
+    icon: Icons.upload_file_outlined, place: AppPage.lists,
+    roles: {AppRole.coordinator, AppRole.gmSales, AppRole.ceo},
+    words: 'import upload sheet tender customer csv bulk',
+    steps: [
+      GuideStep(Icons.upload_file_outlined, 'Choose the kind of list', 'More, then Excel lists.'),
+      GuideStep(Icons.fact_check_outlined, 'Check the lines',
+          'Wrong ones are marked. Tap one to correct it.'),
+      GuideStep(Icons.check_rounded, 'Save the good ones', 'Nothing is added before that.'),
+    ],
+  ),
+  Guide(
     id: 'ask', title: 'Ask by typing or speaking',
     icon: Icons.auto_awesome_outlined, place: AppPage.assistant,
     words: 'voice speak assistant ai question chat mic',

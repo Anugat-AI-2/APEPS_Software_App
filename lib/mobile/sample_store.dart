@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'dates.dart';
 import 'jobs.dart';
+import 'sample_admin.dart';
 import 'sample_data.dart';
 import 'store.dart';
 
@@ -10,6 +11,7 @@ import 'store.dart';
 class SampleStore implements Store {
   SampleStore(this.model);
   final SampleModel model;
+  late final _admin = SampleAdmin(model, [for (final s in _all) _person(s)]);
   int _made = 0;
   String get _newId => 'new-${++_made}';
   static String _day(int days) => isoDay(SampleModel.inDays(days));
@@ -203,7 +205,7 @@ class SampleStore implements Store {
               'isActive': !_paused.contains(e.key),
               'imageUrl': null, 'price': e.value.first},
         ];
-      case ['sales', 'leads', final id]:
+      case ['sales', 'leads', final id] when id != 'auto-approve':
         final l = model.leadCalled(id);
         return {
           'title': l.customer, 'customerName': l.customer, 'contactPerson': l.contact,
@@ -264,8 +266,6 @@ class SampleStore implements Store {
         return _own;
       case ['assistant', 'help', 'mine']:
         return _questions;
-      case ['org']:
-        return {'people': [for (final s in _all) _person(s)]};
       case ['resources', 'videos']:
         return const [
           {'title': 'How Sales works', 'description': 'Leads, visits, quotations and targets.', 'url': ''},
@@ -273,7 +273,7 @@ class SampleStore implements Store {
           {'title': 'How HR works', 'description': 'Attendance, leave and joining papers.', 'url': ''},
         ];
     }
-    throw ApiProblem('The samples have nothing at $path.');
+    return _admin.get(at, ask) ?? (throw ApiProblem('The samples have nothing at $path.'));
   }
 
   TaskItem _task(String id) => model.tasks.firstWhere((t) => t.id == id,
@@ -340,6 +340,16 @@ class SampleStore implements Store {
       case ['sales', 'products', final id, 'price']:
         _prices[id]!.insert(0, {...body, 'validFrom': _day(0), 'setByName': model.role.person});
         model.prices[id] = body['standardPrice'] as int;
+      case ['sales', 'products']:
+        _prices['${body['name']}'] = [_price(1000000, 'First price', 0)];
+      case ['sales', 'products', 'bulk']:
+        final all = rowsOf(body['products']);
+        for (final p in all) {
+          _prices['${p['name']}'] ??= [_price(1000000, 'First price', 0)];
+        }
+        return {'created': all.length, 'skipped': 0};
+      case ['sales', 'products', _, 'image']:
+        break;
       case ['sales', 'products', final id, 'active']:
         body['isActive'] == true ? _paused.remove(id) : _paused.add(id);
       case ['sales', 'visits', final id, 'cancel']:
@@ -383,7 +393,8 @@ class SampleStore implements Store {
         _questions.insert(0, {'message': body['message'], 'status': 'open', 'adminNote': null,
           'createdAt': _ago(0)});
       default:
-        throw ApiProblem('The samples cannot do $path.');
+        return _admin.post(Uri.parse(path).pathSegments, body) ??
+            (throw ApiProblem('The samples cannot do $path.'));
     }
     return {};
   }
@@ -402,6 +413,7 @@ class SampleStore implements Store {
 
   @override
   Future<dynamic> patch(String path, Json body) async {
+    if (_admin.patch(Uri.parse(path).pathSegments, body)) return {};
     if (Uri.parse(path).pathSegments case ['tasks', final id, 'status']) {
       _task(id).done = body['status'] == 'closed';
     } else if (Uri.parse(path).pathSegments case ['meetings', final id]) {
@@ -413,12 +425,17 @@ class SampleStore implements Store {
       });
     } else if (Uri.parse(path).pathSegments case ['sales', 'leads', final id]) {
       model.changeLead(id, body);
+    } else if (Uri.parse(path).pathSegments case ['sales', 'tenders', final id]) {
+      _tenders.firstWhere((t) => t['id'] == id).addAll(body);
     }
     return {};
   }
 
   @override
-  Future<dynamic> put(String path, Json body) async => {};
+  Future<dynamic> put(String path, Json body) async {
+    _admin.put(Uri.parse(path).pathSegments, body);
+    return {};
+  }
 
   @override
   Future<dynamic> delete(String path) async {
@@ -426,6 +443,10 @@ class SampleStore implements Store {
       notifications.removeWhere((n) => n['id'] == id);
     } else if (path.startsWith('/hr/onboarding')) {
       _own.removeWhere((p) => path.endsWith('${p['id']}'));
+    } else if (Uri.parse(path).pathSegments case ['sales', 'products', final id]) {
+      _prices.remove(id);
+    } else {
+      _admin.delete(Uri.parse(path).pathSegments);
     }
     return {};
   }

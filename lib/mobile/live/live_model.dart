@@ -7,7 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../accounts.dart';
 import '../dates.dart';
 import '../jobs.dart';
-import '../kit.dart' show leaveNames, roleName;
+import '../kit.dart' show Choice, leaveNames, roleName;
 import '../roles.dart';
 import '../sample_data.dart';
 import '../store.dart';
@@ -95,6 +95,13 @@ class LiveModel extends SampleModel {
         password: accounts != null && steps['passwordPending'] == true,
         overdue: steps['passwordOverdue'] == true,
         employeeId: textOf(me['employeeId']));
+    // Somebody with several dealerships goes on where they were.
+    if (api.unit == null) {
+      if (memory?.getStringList('apeps.unit.$_me') case [final id, final name]) {
+        api.unit = id;
+        workplace = name;
+      }
+    }
     guidesDone.addAll(memory?.getStringList('apeps.guides.$_me') ?? const []);
     guideCardHidden = memory?.getBool('apeps.noguide.$_me') ?? false;
     final newHere = accounts != null && memory?.getBool('apeps.welcomed.$_me') != true;
@@ -202,7 +209,25 @@ class LiveModel extends SampleModel {
     await super.signOut();
   }
 
+  @override
+  bool get placesToChoose => _now.places.length > 1;
+  @override
+  Future<List<Choice<String>>> workplaces() async => [
+        for (final (id, name) in _now.places)
+          Choice(id, name, '', id.isEmpty ? Icons.apartment_rounded : Icons.storefront_rounded),
+      ];
+  @override
+  void workAt(String? id, String name) {
+    api.unit = id;
+    workplace = id == null ? null : name;
+    id == null
+        ? memory?.remove('apeps.unit.$_me')
+        : memory?.setStringList('apeps.unit.$_me', [id, name]);
+    refresh();
+  }
+
   void _forget() {
+    api.unit = workplace = null;
     _now = _Loaded();
     _settled.clear();
     leaveAsked.clear();
@@ -314,6 +339,8 @@ class LiveModel extends SampleModel {
       }
     } on ApiProblem catch (e) {
       if (mine == _load) _problem = e.text;
+      // A dealership that was taken away must not lock them out.
+      if (mine == _load && e.status == 403 && api.unit != null) workAt(null, '');
     } finally {
       _waiting--;
       _tell();
@@ -349,6 +376,8 @@ class LiveModel extends SampleModel {
   Future<SitePlace> hereNow() => placeNow();
   @override
   Future<List<SitePlace>> findPlaces(String words) => findOnMap(words);
+  @override
+  Future<PaperFile?> chooseList() => listFromPhone();
   @override
   Future<PaperFile?> choosePaper(String from, String name) => paperFromPhone(from);
 
@@ -585,7 +614,7 @@ class LiveModel extends SampleModel {
               green, '${deals.length} deals', AppPage.payments),
           taskStat,
         ],
-      AppRole.hr || AppRole.staff => super.stats,
+      AppRole.hr || AppRole.staff || AppRole.admin => super.stats,
       AppRole.ceo => [
           Stat('Sales', '₹${_two(_now.wonCr)}', ' Cr', _now.wonCr > 0 ? 1 : 0,
               green, 'this month', AppPage.analytics),
@@ -598,7 +627,7 @@ class LiveModel extends SampleModel {
 
   @override
   List<Facts> get facts => switch (role) {
-        AppRole.salesManager || AppRole.coordinator || AppRole.staff => const [],
+        AppRole.salesManager || AppRole.coordinator || AppRole.staff || AppRole.admin => const [],
         AppRole.finance || AppRole.financeStaff => deals.isEmpty ? const [] : super.facts,
         AppRole.gmSales => [
             if (_now.targets.isNotEmpty)
@@ -653,6 +682,9 @@ class _Loaded {
   List<Staff> team = [];
   Map<String, int> prices = {};
 
+  /// Dealerships to choose between. An empty id is all of them.
+  List<(String, String)> places = [];
+
   /// Machine names by id, and the other way round.
   Map<String, String> names = {}, modelIds = {};
   List<Period> numbers = const [];
@@ -692,6 +724,17 @@ class _Loader {
     final units = [
       for (final m in me['memberships'] as List)
         if (m['unitName'] case final String n) n,
+    ];
+    final everywhere = (me['reach'] as Map?)?['allUnits'] == true;
+    to.places = [
+      if (everywhere) ('', 'All dealerships'),
+      if (everywhere)
+        for (final u in rowsOf((await api.get('/org') as _Row)['units'])) ('${u['id']}', '${u['name']}')
+      else
+        ...{
+          for (final m in me['memberships'] as List)
+            if (m['unitId'] != null) ('${m['unitId']}', '${m['unitName']}'),
+        },
     ];
     to
       ..may = {for (final p in me['permissions'] as List? ?? const []) '$p'}

@@ -13,6 +13,7 @@ import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../work.dart';
+import 'admin_console.dart';
 import 'help_page.dart';
 
 class HomeTourKeys {
@@ -80,7 +81,7 @@ class HomeTab extends StatelessWidget {
               _Attendance(key: keys.attendance),
               const SizedBox(height: 10),
             ],
-            StatRow(model.stats),
+            if (role == AppRole.admin) const AdminHome() else StatRow(model.stats),
             if (role.visits) ...[
               const SizedBox(height: 16),
               const _Shortcuts(),

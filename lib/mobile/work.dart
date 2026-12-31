@@ -9,6 +9,7 @@ import 'lead_widgets.dart';
 import 'pictures.dart';
 import 'roles.dart';
 import 'sample_data.dart';
+import 'store.dart';
 import 'screens/papers_page.dart';
 import 'screens/payment_pages.dart';
 import 'screens/quote_pages.dart';
@@ -303,6 +304,7 @@ class _LeaveSheetState extends State<_LeaveSheet> {
           for (final (i, r) in _reasons.indexed)
             ChoicePill(r, selected: _why == i, onTap: () => setState(() => _why = i)),
         ]),
+        _Clash(SampleModel.inDays(_from), SampleModel.inDays(_from + _days - 1)),
         const SizedBox(height: 24),
         PrimaryButton('Ask for $days', icon: Icons.send_rounded, onPressed: () async {
           final page = Navigator.of(context).context;
@@ -315,6 +317,37 @@ class _LeaveSheetState extends State<_LeaveSheet> {
         }),
       ]),
     );
+  }
+}
+
+/// Work that is planned on the days somebody asks leave for. Only a hint: not
+/// knowing never stops them.
+class _Clash extends StatelessWidget {
+  const _Clash(this.first, this.last);
+  final DateTime first, last;
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+      key: ValueKey((first, last)),
+      future: _look(SampleScope.of(context).store),
+      builder: (context, said) => said.data == null
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: Notice(Icons.event_busy_outlined, said.data!, tone: Tone.amber)));
+
+  Future<String?> _look(Store s) async {
+    try {
+      final d = await s.get('/hr/leave-requests/conflicts?startDate=${isoDay(first)}'
+          '&endDate=${isoDay(last)}') as Json;
+      final visits = numOf(d['visitCount']), tasks = numOf(d['taskCount']);
+      if (visits + tasks == 0) return null;
+      return 'You have ${[
+        if (visits > 0) '$visits ${visits == 1 ? 'visit' : 'visits'}',
+        if (tasks > 0) '$tasks ${tasks == 1 ? 'task' : 'tasks'}',
+      ].join(' and ')} on these days. Your manager will see it.';
+    } on ApiProblem {
+      return null;
+    }
   }
 }
 

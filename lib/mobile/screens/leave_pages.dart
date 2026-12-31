@@ -387,6 +387,11 @@ class _StaffPageState extends State<StaffPage> {
         if (SampleScope.of(context).may('leave.grant') && id != SampleScope.of(context).personId)
           LinkRow(Icons.more_time_rounded, 'Give extra leave', 'Like a day off for working on Sunday',
               onTap: _extraLeave),
+        if (SampleScope.of(context).may('leave.configure') && id != SampleScope.of(context).personId)
+          LinkRow(Icons.edit_calendar_outlined, 'Leave days in a year', 'Different from everyone else',
+              onTap: () => open(context, _YearDays(p))),
+        LinkRow(Icons.history_rounded, 'Changes to their leave', 'Who gave days, and why',
+            onTap: () => open(context, _LeaveHistory(p))),
       ]),
       const SizedBox(height: 6),
       MonthSwitch(_month, onChanged: (m) => setState(() => _month = m)),
@@ -408,6 +413,98 @@ class _StaffPageState extends State<StaffPage> {
               ])),
     ]);
   }
+}
+
+/// How many days of each leave this person gets in a year.
+class _YearDays extends StatefulWidget {
+  const _YearDays(this.person);
+  final Json person;
+  @override
+  State<_YearDays> createState() => _YearDaysState();
+}
+
+class _YearDaysState extends State<_YearDays> {
+  final _boxes = <String, TextEditingController>{}, _why = TextEditingController();
+
+  @override
+  void dispose() {
+    for (final c in _boxes.values) {
+      c.dispose();
+    }
+    _why.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Loaded(
+      page: 'Leave days in a year',
+      load: (s) async => [
+            for (final b in rowsOf(await s.get('/hr/leave-balance?employeeId=${widget.person['id']}')))
+              if (b['annualEntitlement'] != null) b,
+          ],
+      builder: (context, all) {
+        for (final b in all) {
+          _boxes['${b['code']}'] ??= TextEditingController(text: '${numOf(b['annualEntitlement'])}');
+        }
+        num? at(Json b) => num.tryParse(_boxes['${b['code']}']!.text);
+        final changed = all.where((b) => at(b) != numOf(b['annualEntitlement'])).toList();
+        final good = all.every((b) => (at(b) ?? -1) >= 0), why = _why.text.trim();
+        return JobPage(
+          title: 'Leave days in a year',
+          actions: [
+            PrimaryButton(
+                changed.isEmpty ? 'Nothing changed' : why.isEmpty ? 'Write why' : 'Save the days',
+                onPressed: changed.isEmpty || !good || why.isEmpty
+                    ? null
+                    : () => send(context, close: true, done: 'Leave days saved for ${widget.person['name']}',
+                        (s) => s.post('/hr/leave-balance/override-bulk', {
+                              'employeeId': widget.person['id'], 'reason': why,
+                              'overrides': [
+                                for (final b in changed)
+                                  {'leaveTypeCode': b['code'], 'annualEntitlement': at(b)},
+                              ],
+                            }))),
+          ],
+          children: [
+            Text('${widget.person['name']}', style: AppText.pageTitle),
+            const SizedBox(height: 14),
+            for (final b in all)
+              LabelField('${b['label']}', _boxes['${b['code']}']!, number: true,
+                  help: b['isOverridden'] == true ? 'Set only for them.' : 'Same as everyone now.',
+                  onChanged: () => setState(() {})),
+            LabelField('Why is it different?', _why, hint: 'Agreed when they joined',
+                onChanged: () => setState(() {})),
+          ],
+        );
+      });
+}
+
+class _LeaveHistory extends StatelessWidget {
+  const _LeaveHistory(this.person);
+  final Json person;
+  @override
+  Widget build(BuildContext context) => Loaded(
+      page: 'Changes to their leave',
+      load: (s) async => rowsOf(await s.get('/hr/leave-balance/history?employeeId=${person['id']}')),
+      builder: (context, all) => JobPage(title: 'Changes to their leave', actions: const [], children: [
+            if (all.isEmpty)
+              const Nothing('No changes yet', 'Extra days show up here')
+            else
+              RowGroup(indent: 66, children: [
+                for (final h in all)
+                  if (h['detail'] case final Json d)
+                    CompactRow(
+                        leading: const IconTile(Icons.beach_access_outlined, tone: Tone.blue, size: 40),
+                        title: d['amount'] == null
+                            ? 'Days in a year changed'
+                            : '${numOf(d['amount'])} ${numOf(d['amount']) == 1 ? 'day' : 'days'}, '
+                                '${leaveNames[d['leaveTypeCode']] ?? textOf(d['leaveTypeCode'])}',
+                        text: [
+                          textOf(d['note'] ?? d['reason']),
+                          'by ${textOf(h['actorName'])}, ${momentText(h['recordedAt'])}',
+                        ].where((t) => t.isNotEmpty).join(', ')),
+              ]),
+          ]));
 }
 
 /// How many days, and what for.
