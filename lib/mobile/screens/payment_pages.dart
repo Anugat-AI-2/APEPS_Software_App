@@ -106,7 +106,7 @@ class DealPage extends StatefulWidget {
 class _DealPageState extends State<DealPage> {
   late final Deal d = widget.item.job! as Deal;
   late final _amount = TextEditingController(text: groupDigits('${d.expected}'));
-  final _reference = TextEditingController();
+  final _reference = TextEditingController(), _note = TextEditingController();
   bool _tried = false;
 
   bool get _takesMoney => d.step != DealStep.sign;
@@ -115,6 +115,7 @@ class _DealPageState extends State<DealPage> {
   void dispose() {
     _amount.dispose();
     _reference.dispose();
+    _note.dispose();
     super.dispose();
   }
 
@@ -137,7 +138,7 @@ class _DealPageState extends State<DealPage> {
 
   void _yes() {
     if (!_takesMoney) {
-      _finish(true, 'Ready to sign');
+      _finish(true, 'Ready to sign', _note.text.trim());
       return;
     }
     setState(() => _tried = true);
@@ -149,7 +150,7 @@ class _DealPageState extends State<DealPage> {
       ..reference = _reference.text.trim();
     _finish(true, left == 0
         ? 'Paid in full'
-        : '${shortRupees(amount)} received, ${shortRupees(left)} still due');
+        : '${shortRupees(amount)} received, ${shortRupees(left)} still due', _note.text.trim());
   }
 
   Future<void> _no() async {
@@ -225,6 +226,7 @@ class _DealPageState extends State<DealPage> {
                 onChanged: () => setState(() {}),
                 error: _tried ? _referenceError : null),
           ],
+          LabelField('Note (optional)', _note, lines: 2, hint: '${d.by.split(' ').first} can read it'),
         ],
       );
 }

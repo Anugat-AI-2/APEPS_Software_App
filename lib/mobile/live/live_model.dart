@@ -9,6 +9,7 @@ import '../dates.dart';
 import '../jobs.dart';
 import '../../app_config.dart';
 import '../kit.dart' show Choice, leaveNames, roleName;
+import '../lead_widgets.dart' show Wishes;
 import '../roles.dart';
 import '../sample_data.dart';
 import '../store.dart';
@@ -71,6 +72,30 @@ class LiveModel extends SampleModel {
   @override
   bool get canViewAs => accounts == null;
   @override
+  TestRoom? get testRoom => _room;
+  TestRoom? _room;
+
+  /// Looks through another test account's eyes. The server allows it only to
+  /// testers, only for test accounts, and checks it on every request.
+  @override
+  Future<String?> switchTo(String id) async {
+    final wrong = await _ask(() => api.post('/test-env/act-as', {'userId': id}));
+    if (wrong == null) await _lookAs(id);
+    return wrong;
+  }
+
+  /// Not kept on the phone: a fresh start is always as oneself.
+  @override
+  Future<void> backToMe() => _lookAs(null);
+
+  Future<void> _lookAs(String? id) async {
+    _load++;
+    _forget();
+    api.actAs = id;
+    openTab(0);
+  }
+
+  @override
   bool get waitsForRole => _noRole;
   bool _noRole = false, _welcomed = false;
   String _me = '', _terms = '';
@@ -90,10 +115,16 @@ class LiveModel extends SampleModel {
       _noRole = now == null;
       role = now ?? AppRole.staff;
     }
+    final test = me['test'] as Map?;
+    final by = test?['actedBy'] as Map?;
+    _room = test?['isTest'] != true
+        ? null
+        : TestRoom(maySwitch: test!['kind'] == 'staff', actingFor: by?['name'] as String?);
     final needs = Welcome(
         identity: steps['identityConfirmed'] != true,
         terms: steps['termsAccepted'] != true,
-        password: accounts != null && steps['passwordPending'] == true,
+        // Nobody chooses a password for somebody else.
+        password: accounts != null && by == null && steps['passwordPending'] == true,
         overdue: steps['passwordOverdue'] == true,
         employeeId: textOf(me['employeeId']));
     // Somebody with several dealerships goes on where they were.
@@ -105,7 +136,7 @@ class LiveModel extends SampleModel {
     }
     guidesDone.addAll(memory?.getStringList('apeps.guides.$_me') ?? const []);
     guideCardHidden = memory?.getBool('apeps.noguide.$_me') ?? false;
-    final newHere = accounts != null && memory?.getBool('apeps.welcomed.$_me') != true;
+    final newHere = accounts != null && by == null && memory?.getBool('apeps.welcomed.$_me') != true;
     if (needs.identity || needs.terms || needs.password || newHere) {
       // Kept as it was when the pages are already open.
       welcome ??= needs;
@@ -120,7 +151,8 @@ class LiveModel extends SampleModel {
   String _phone = '', _phoneOf = '';
 
   void _listenForMessages() {
-    if (_phoneOf == _me) return;
+    // This phone's messages stay with the person who really signed in.
+    if (_phoneOf == _me || api.actAs != null) return;
     _phoneOf = _me;
     messages?.start(onAddress: _messagesHere, onTap: openFromMessage, onArrived: refresh);
   }
@@ -128,7 +160,7 @@ class LiveModel extends SampleModel {
   /// Tells the server which phone to send this person's messages to.
   Future<void> _messagesHere(String phone) async {
     _phone = phone;
-    if (accounts?.signedIn != true) return;
+    if (accounts?.signedIn != true || api.actAs != null) return;
     // Work goes on without it. It is tried again the next time the app opens.
     await _ask(() => api.messagesTo(phone));
   }
@@ -196,6 +228,8 @@ class LiveModel extends SampleModel {
   @override
   Future<void> signOut() async {
     if (accounts == null || !accounts!.signedIn) return;
+    api.actAs = null;
+    _room = null;
     if (_phone.isNotEmpty) {
       // The next person on this phone must not get this one's messages.
       final phone = _phone;
@@ -281,6 +315,8 @@ class LiveModel extends SampleModel {
   @override
   List<Lead> get leads => _now.leads;
   @override
+  List<Lead> get lostLeads => _now.lost;
+  @override
   List<Quote> get quotes => _now.quotes;
   @override
   List<Deal> get deals => _now.deals;
@@ -294,7 +330,7 @@ class LiveModel extends SampleModel {
   WorkItem itemFor(Quote q) => _now.work.firstWhere((w) => w.job == q);
   @override
   Lead leadNow(Lead l) =>
-      leads.where((x) => (x as LiveLead).id == (l as LiveLead).id).firstOrNull ?? l;
+      [...leads, ...lostLeads].where((x) => (x as LiveLead).id == (l as LiveLead).id).firstOrNull ?? l;
 
   @override
   void dispose() {
@@ -389,13 +425,14 @@ class LiveModel extends SampleModel {
           'downloadUrl'] as String;
 
   @override
-  Future<String?> bookVisit(Lead l, DateTime day, int minutes) =>
-      _save(() => _plan(l as LiveLead, day, clock(minutes ~/ 60, minutes % 60)));
+  Future<String?> bookVisit(Lead l, DateTime day, int minutes, {String about = ''}) =>
+      _save(() => _plan(l as LiveLead, day, clock(minutes ~/ 60, minutes % 60), about));
 
-  Future<String> _plan(LiveLead l, DateTime day, [String? time]) async =>
+  Future<String> _plan(LiveLead l, DateTime day, [String? time, String about = '']) async =>
       (await api.post('/sales/leads/${l.id}/visits/plan', {
         'scheduledFor': _iso(day),
         'scheduledTime': time?.toUpperCase(),
+        'comments': about.isEmpty ? null : about,
       }))['id'] as String;
 
   @override
@@ -407,26 +444,56 @@ class LiveModel extends SampleModel {
         final key = await api.upload('visit-photo', 'image/jpeg', photo.bytes!);
         // A visit that was sent back, or was never booked, is booked for now.
         final visit = lead.bookedVisit ?? await _plan(lead, SampleModel.today);
+        final report = {
+          if (details.met.isNotEmpty) 'personMet': details.met,
+          // The server keeps no separate answer for "How did it go?".
+          'remarks': [details.result, if (details.note.isNotEmpty) details.note].join('. '),
+          if (details.nextVisit != null) 'nextVisitDate': _iso(details.nextVisit!),
+          ...machinesSaid(details.wishes),
+          'temperature': details.interest,
+        };
         await api.post('/sales/leads/${lead.id}/visits', {
           'visitId': visit,
           'latitude': photo.latitude,
           'longitude': photo.longitude,
           'accuracyMeters': photo.accuracy,
           'photoObjectKey': key,
-          'temperature': details.interest,
-          'report': {
-            if (details.met.isNotEmpty) 'personMet': details.met,
-            // The server keeps no separate answer for "How did it go?".
-            'remarks': [details.result, if (details.note.isNotEmpty) details.note]
-                .join('. '),
-            if (details.nextVisit != null) 'nextVisitDate': _iso(details.nextVisit!),
-            'modelsDiscussed': [
-              for (final m in details.machines) ?_now.modelIds[m],
-            ],
-            'temperature': details.interest,
-          },
+          // The server takes this with the first visit only. See below.
+          if (!lead.visited) 'temperature': details.interest,
+          // The website writes the same into the visit: the server has no
+          // boxes of its own for the phone, the site and how many.
+          'comments': [
+            if (details.met.isNotEmpty)
+              'Met: ${details.met}${details.phone.isEmpty ? '' : ' (${details.phone})'}',
+            if (details.site.isNotEmpty) 'Site: ${details.site}',
+            if (details.wishes.isNotEmpty)
+              'Machines: ${[for (final w in details.wishes.entries) Wishes.say(w.key, w.value)].join(', ')}',
+            if (details.nextVisit != null) 'Next visit: ${shortDate(details.nextVisit!)}',
+            if (lead.visited) 'Interest: ${details.interest}',
+          ].join(' · '),
+          'report': report,
         });
+        if (lead.visited) {
+          // The visit is saved by now, and its note says the same. Sending it
+          // all again would only be refused.
+          try {
+            await api.post('/sales/visits/$visit/report', report);
+          } on ApiProblem catch (_) {}
+        }
       });
+
+  @override
+  Map<String, dynamic> machinesSaid(Map<String, (int, int?)> wishes) {
+    final kinds = {for (final m in wishes.keys) ?_now.kinds[m]};
+    return {
+      if (kinds.isNotEmpty) 'interestedInCategory': kinds.join(', '),
+      'machineInterests': [
+        for (final w in wishes.entries)
+          if (_now.modelIds[w.key] case final id?)
+            {'modelId': id, 'quantity': w.value.$1, 'expectedPrice': ?w.value.$2},
+      ],
+    };
+  }
 
   // ---- Quotations ----
 
@@ -687,9 +754,9 @@ class _Loaded {
   List<(String, String)> places = [];
 
   /// Machine names by id, and the other way round.
-  Map<String, String> names = {}, modelIds = {};
+  Map<String, String> names = {}, modelIds = {}, kinds = {};
   List<Period> numbers = const [];
-  List<Lead> leads = [];
+  List<Lead> leads = [], lost = [];
   List<Quote> quotes = [];
   List<Deal> deals = [];
   List<TaskItem> tasks = [];
@@ -772,6 +839,7 @@ class _Loader {
       final name = p['name'] as String, id = p['id'] as String;
       to.names[id] = name;
       to.modelIds[name] = id;
+      if (p['category'] case final String kind) to.kinds[name] = kind;
       if (p['price']?['standardPrice'] case final num price
           when p['isActive'] == true) {
         to.prices[name] = price.round();
@@ -804,7 +872,11 @@ class _Loader {
       ]);
     }
     for (final r in rows) {
-      if (r['status'] == 'closed_lost') continue;
+      if (r['status'] == 'closed_lost') {
+        // Its visits are not looked at: nothing on it is waiting any more.
+        to.lost.add(_lead(r, const [], role, null)..lost = true);
+        continue;
+      }
       final lead = _lead(r, visits[r['id']] ?? const [], role, orders['${r['id']}']);
       to.leads.add(lead);
       if (role == AppRole.gmSales &&
@@ -847,8 +919,9 @@ class _Loader {
         gstin: r['gstin'] as String?,
         wants: wants,
         bookedVisit: booked.firstOrNull?['id'] as String?,
+        visited: !const {null, 'assigned', 'status_set'}.contains(r['currentStepKey']),
         customer: (r['customerName'] ?? r['title'] ?? 'No name') as String,
-        contact: (r['contactPerson'] ?? 'No contact yet') as String,
+        contact: (r['contactPerson'] ?? noContact) as String,
         phone: r['contactNo'] as String?,
         owes: status == 'payment_pursuit',
         owner: r['assignedToName'] as String?,
@@ -863,11 +936,29 @@ class _Loader {
             ? LeadStep.won
             : LeadStep.values[stages.clamp(0, LeadStep.finance.index)],
         need: need,
-        next: next);
+        next: next)
+      ..about = r['title'] == r['customerName'] || r['customerName'] == null
+          ? '' : textOf(r['title'])
+      ..addedBy = textOf(r['createdByName'])
+      ..cameFrom = _cameFrom(r);
     for (final v in [...booked, ...done]) {
       to.events.add(DayEvent(_day(v['scheduled_for']), _minutes(v['scheduled_time']),
           'Visit ${lead.customer}', lead.place, lead: lead)
         ..done = v['status'] == 'done'
+        ..note = textOf(v['comments'])
+        ..report = v['status'] != 'done' ||
+                v['gm_verification_status'] != 'pending' ||
+                v['hr_verification_status'] != 'pending'
+            ? null
+            : {
+                'id': v['id'], 'personMet': v['person_met'], 'remarks': v['remarks'],
+                'nextVisitDate': v['next_visit_date'],
+                'machines': [
+                  for (final m in rowsOf(v['machine_interests']))
+                    if (to.names[m['modelId']] case final name?)
+                      {'name': name, 'price': (m['expectedPrice'] as num?)?.round()},
+                ],
+              }
         ..outcome = v['gm_verification_status'] == 'rejected' ||
                 v['hr_verification_status'] == 'rejected'
             ? 'Sent back to you'
@@ -880,11 +971,28 @@ class _Loader {
     return lead;
   }
 
+  /// By the same rules as the website's own lists.
+  static Set<String> _cameFrom(_Row r) {
+    final by = r['createdByRole'];
+    final parked = r['createdBy'] != null && r['createdBy'] == r['assignedTo'] &&
+        (by == 'gm_sales' || by == 'admin');
+    return {
+      if (by == 'ceo') Lead.waysIn[0],
+      if (r['tenderId'] != null) Lead.waysIn[1],
+      if (by == 'sales_manager' || by == 'sales_executive') Lead.waysIn[2],
+      if (r['assignedTo'] == null || r['approvalStatus'] == 'pending' || parked) Lead.waysIn[3],
+    };
+  }
+
   /// What the person has to do now, worked out from where things stand.
   (LeadNeed, String) _next(
       _Row r, _Row? booked, _Row? done, LiveQuote? quote, AppRole role, String? order) {
     final status = r['status'] as String;
     if (status == 'closed_won') return (LeadNeed.nothing, 'Order won');
+    if (status == 'closed_lost') {
+      final why = textOf(r['unconvertedReason']);
+      return (LeadNeed.nothing, why.isEmpty ? 'Lost' : 'Lost: $why');
+    }
     if (r['approvalStatus'] == 'pending') {
       return (LeadNeed.nothing, 'Waiting for the GM to approve this lead');
     }
@@ -1226,7 +1334,8 @@ class _Loader {
 
   Future<void> _money(LiveDeal d, bool yes, String reason) async {
     final at = '/sales/leads/${d.id}/finance';
-    final money = {'amount': d.arrived, 'bankReferenceNumber': d.reference};
+    final note = reason.isEmpty ? null : reason;
+    final money = {'amount': d.arrived, 'bankReferenceNumber': d.reference, 'note': note};
     switch (d.step) {
       case DealStep.advance when yes:
         await api.post('$at/confirm-advance', money);
@@ -1242,7 +1351,7 @@ class _Loader {
         await api.post('$at/payment-not-received', {'note': reason});
       default:
         await api.post('$at/ready-to-sign',
-            {'approve': yes, 'note': reason.isEmpty ? null : reason});
+            {'approve': yes, 'note': note});
     }
   }
 
@@ -1372,6 +1481,7 @@ class LiveLead extends Lead {
     required this.gstin,
     required this.wants,
     required this.bookedVisit,
+    required this.visited,
     required super.customer,
     required super.contact,
     required super.place,
@@ -1394,6 +1504,9 @@ class LiveLead extends Lead {
   final bool owes;
   @override
   final String? bookedVisit;
+
+  /// Somebody has been there before.
+  final bool visited;
   @override
   final String? gstin;
   @override

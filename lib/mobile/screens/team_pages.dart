@@ -70,7 +70,7 @@ class _TargetsPageState extends State<TargetsPage> {
         subtitle: 'Machines and visits per month',
         onHelp: widget.onHelp,
         children: [
-          MonthSwitch(_month, ahead: 1, onChanged: (m) => setState(() => _month = m)),
+          MonthSwitch(_month, ahead: 12, onChanged: (m) => setState(() => _month = m)),
           Loaded(
               about: _month,
               load: (s) => Future.wait([
@@ -95,6 +95,8 @@ class _TargetsPageState extends State<TargetsPage> {
                         Text(_left(t), style: AppText.meta),
                       ]),
                     ),
+                  const SizedBox(height: 10),
+                  RowGroup(children: [_PlanRow(_month)]),
                   const GroupTitle('Incentive'),
                   _Tiers(rowsOf(all[1]), sold: t == null ? null : numOf(t['achievedUnits']).toInt()),
                   const GroupTitle('What you earned'),
@@ -139,7 +141,7 @@ class _TeamPageState extends State<TeamPage> {
                     SampleScope.of(context).may('users.manage')
                         ? const EditPersonPage() : const _AddSeller())),
         children: [
-          MonthSwitch(_month, ahead: 2, onChanged: (m) => setState(() => _month = m)),
+          MonthSwitch(_month, ahead: 12, onChanged: (m) => setState(() => _month = m)),
           Loaded(
               about: _month,
               load: (s) => Future.wait([
@@ -150,6 +152,7 @@ class _TeamPageState extends State<TeamPage> {
                   ]),
               builder: (context, all) {
                 final targets = rowsOf(all[0]), people = rowsOf(all[1]);
+                final without = targets.where((t) => t['isSet'] == false).length;
                 final others = people
                     .where((p) => !targets.any((t) => t['employeeId'] == p['id']))
                     .toList();
@@ -162,13 +165,23 @@ class _TeamPageState extends State<TeamPage> {
                       GoalRow('Visits, whole team', sum('achievedVisits'), sum('visitsTarget')),
                     ]),
                   ),
+                  if (without > 0) ...[
+                    const SizedBox(height: 10),
+                    Notice(Icons.flag_outlined,
+                        '${peopleText(without)} ${without == 1 ? 'has' : 'have'} no target for this month.',
+                        tone: Tone.amber),
+                  ],
+                  const SizedBox(height: 10),
+                  RowGroup(children: [_PlanRow(_month)]),
                   GroupTitle('Who has a target',
                       action: SampleScope.of(context).may('sales.set_targets') ? 'Same for all' : null,
                       onAction: () => open(context, _SameTarget(targets, _month))),
                   RowGroup(indent: 66, children: [
                     for (final t in targets)
                       LinkRow(Icons.person_rounded, '${t['employeeName']}',
-                          '${t['achievedUnits']} of ${t['unitsTarget']} machines, '
+                          t['isSet'] == false
+                              ? 'No target yet. ${t['achievedUnits']} machines, ${t['achievedVisits']} visits'
+                              : '${t['achievedUnits']} of ${t['unitsTarget']} machines, '
                           '${t['achievedVisits']} of ${t['visitsTarget']} visits',
                           leading: Monogram('${t['employeeName']}', size: 40),
                           onTap: () => open(context, _PersonTarget(t,
@@ -194,6 +207,118 @@ class _TeamPageState extends State<TeamPage> {
                 ]);
               }),
         ],
+      );
+}
+
+class _PlanRow extends StatelessWidget {
+  const _PlanRow(this.month);
+  final DateTime month;
+  @override
+  Widget build(BuildContext context) => LinkRow(Icons.calendar_view_month_rounded,
+      'Plan for 7 months', 'Machines to sell, month by month', tone: Tone.amber,
+      onTap: () => open(context, _SeasonPage(month)));
+}
+
+/// Machines to sell, by person and month.
+class _SeasonPage extends StatefulWidget {
+  const _SeasonPage(this.from);
+  final DateTime from;
+  @override
+  State<_SeasonPage> createState() => _SeasonPageState();
+}
+
+class _SeasonPageState extends State<_SeasonPage> {
+  static const _count = 7;
+  late DateTime _from = widget.from;
+
+  @override
+  Widget build(BuildContext context) {
+    final months = [for (var i = 0; i < _count; i++) DateTime(_from.year, _from.month + i)];
+    final may = SampleScope.of(context).may('sales.set_targets');
+    return JobPage(title: 'Plan for 7 months', actions: const [], children: [
+      MonthSwitch(_from, ahead: 12, onChanged: (m) => setState(() => _from = m)),
+      Text(may ? 'Tap a month to change it.' : 'Your GM sets these.',
+          textAlign: TextAlign.center, style: AppText.meta),
+      const SizedBox(height: 10),
+      Loaded(
+          about: _from,
+          load: (s) async =>
+              rowsOf(await s.get('/sales/monthly-targets?${_monthAsk(_from)}&months=$_count')),
+          builder: (context, rows) {
+            bool of(Json r, DateTime m) => r['year'] == m.year && r['month'] == m.month;
+            num sum(Iterable<Json> r) => r.fold(0, (s, t) => s + numOf(t['unitsTarget']));
+            final people = {for (final r in rows) '${r['employeeId']}': '${r['employeeName']}'};
+            if (people.isEmpty) {
+              return const Nothing('Nobody has a target here', 'Targets are for people who sell',
+                  icon: Icons.flag_outlined);
+            }
+            return Parts([
+              if (people.length > 1)
+                _card('Whole team', sum(rows), [
+                  for (final m in months) (m, '${sum(rows.where((r) => of(r, m)))}', '', null),
+                ]),
+              for (final p in people.entries)
+                _card(p.value, sum(rows.where((r) => r['employeeId'] == p.key)), [
+                  for (final m in months)
+                    if (rows.where((r) => r['employeeId'] == p.key && of(r, m)).firstOrNull
+                        case final t?)
+                      (m, t['isSet'] == false ? '-' : '${t['unitsTarget']}',
+                          m.isAfter(thisMonth) ? '' : '${t['achievedUnits']} sold',
+                          may ? () => open(context, _PersonTarget(t, null, m)) : null),
+                ]),
+            ]);
+          }),
+    ]);
+  }
+
+  Widget _card(String name, num total, List<(DateTime, String, String, VoidCallback?)> months) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: AppCard(
+          padding: const EdgeInsets.fromLTRB(16, 12, 0, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+                padding: const EdgeInsets.only(right: 16),
+                child: Row(children: [
+                  Expanded(child: Text(name, style: AppText.row)),
+                  const SizedBox(width: 8),
+                  Text('$total in all', style: AppText.meta),
+                ])),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final (m, goal, sold, onTap) in months)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Semantics(
+                      button: onTap != null,
+                      label: '$name, ${monthName(m)}: $goal $sold',
+                      excludeSemantics: true,
+                      onTap: onTap,
+                      child: Material(
+                        color: m == thisMonth ? AppColors.blueSoft : AppColors.canvas,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: onTap,
+                          child: Container(
+                            constraints: const BoxConstraints(minWidth: 64),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            child: Column(children: [
+                              Text(monthName(m).substring(0, 3), style: AppText.meta),
+                              Text(goal, style: AppText.section),
+                              if (sold.isNotEmpty) Text(sold, style: AppText.meta),
+                            ]),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
       );
 }
 
@@ -362,7 +487,7 @@ class _PersonTargetState extends State<_PersonTarget> {
                             'month': widget.month.month, 'unitsTarget': units,
                             'visitsTarget': visits,
                           }))),
-        if (SampleScope.of(context).may('sales.manage_directory') &&
+        if (widget.person != null && SampleScope.of(context).may('sales.manage_directory') &&
             t['employeeId'] != SampleScope.of(context).personId)
           QuietButton('Take off the team', () async {
             if (await sure(context, 'Take $name off the team?',
@@ -374,7 +499,7 @@ class _PersonTargetState extends State<_PersonTarget> {
           }),
       ],
       children: [
-        Row(children: [
+        if (widget.person != null) Row(children: [
           RoundAction(Icons.call_rounded, 'Call', onTap: () => callPerson(context, name, phone)),
           RoundAction(Icons.chat_rounded, 'WhatsApp',
               onTap: () => messagePerson(context, name, phone)),
@@ -503,7 +628,10 @@ class _PricesPageState extends State<PricesPage> {
                 else Future.value(const []),
               ]),
               builder: (context, all) {
-                final rates = rowsOf(all[1]);
+                // Newest first, so the rate of today is the first that has begun.
+                final rates = rowsOf(all[1])
+                    .where((r) => r['category'] == null && !_later(r['validFrom'])).toList();
+                final kinds = {for (final p in rowsOf(all[0])) if (p['category'] != null) '${p['category']}'};
                 final found = rowsOf(all[0])
                     .where((p) => '${p['name']} ${p['category']}'.toLowerCase().contains(_query))
                     .toList();
@@ -512,7 +640,7 @@ class _PricesPageState extends State<PricesPage> {
                     LinkRow(Icons.percent_rounded,
                         rates.isEmpty ? 'GST is not set' : 'GST is ${numOf(rates.first['ratePercent'])}%',
                         rates.isEmpty ? 'Tap to set it' : 'Since ${plainDate(rates.first['validFrom'])}',
-                        tone: Tone.amber, onTap: () => open(context, const _GstPage())),
+                        tone: Tone.amber, onTap: () => open(context, _GstPage(kinds))),
                     if (SampleScope.of(context).may('sales.manage_prices'))
                       LinkRow(Icons.rule_rounded, 'Price outside the limits',
                           rowsOf(all[2]).any((r) => r['outOfRangeRule'] == 'gm_approval')
@@ -586,6 +714,14 @@ class _AddMachineState extends State<_AddMachine> {
     ], children: [
       LabelField('Name', _name, hint: 'Ajax Self Loading Mixer', onChanged: again),
       LabelField('Kind', _kind, hint: 'Self Loading Mixer', onChanged: again),
+      Loaded(
+          load: (s) async => {
+                for (final p in rowsOf(await s.get('/sales/products?includeInactive=true')))
+                  if (p['category'] != null) '${p['category']}',
+              }.toList(),
+          builder: (context, kinds) => Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: PillRow(kinds, selected: kind, onTap: (k) => setState(() => _kind.text = k)))),
       LabelField('Version', _version, hint: 'SL 2.5, optional'),
       const Notice(Icons.upload_file_rounded, 'Many at once? Use Excel lists in More.', tone: Tone.blue),
     ]);
@@ -639,7 +775,8 @@ class _ProductPage extends StatelessWidget {
   }
 
   Widget _page(BuildContext context, List<Json> old, bool may, Json product, bool sold) {
-    final now = old.firstOrNull;
+    // A price that starts later is in the list already, but does not count yet.
+    final now = old.where((o) => !_later(o['validFrom'])).firstOrNull;
     String money(String k) => now?[k] == null ? '' : rupees(numOf(now![k]));
     return JobPage(
       title: 'Machine',
@@ -706,7 +843,7 @@ class _ProductPage extends StatelessWidget {
                   leading: const IconTile(Icons.sell_outlined, tone: Tone.grey, size: 40),
                   title: rupees(numOf(o['standardPrice'])),
                   text: [
-                    'from ${plainDate(o['validFrom'])}',
+                    '${_later(o['validFrom']) ? 'starts' : 'from'} ${plainDate(o['validFrom'])}',
                     if (o['setByName'] != null) '${o['setByName']}',
                     if (textOf(o['note']).isNotEmpty) '${o['note']}',
                   ].join(', ')),
@@ -732,6 +869,7 @@ class _PricePageState extends State<_PricePage> {
           text: widget.now?[k] == null ? '' : groupDigits('${numOf(widget.now![k]).round()}')),
   };
   final _why = TextEditingController();
+  DateTime _from = SampleModel.today;
 
   @override
   void dispose() {
@@ -760,9 +898,11 @@ class _PricePageState extends State<_PricePage> {
         PrimaryButton('Save new price', icon: Icons.check_rounded,
             onPressed: !ready
                 ? null
-                : () => send(context, close: true, done: 'Price saved. It counts from today.',
+                : () => send(context, close: true,
+                    done: 'Price saved. It counts from ${_dayWord(_from)}.',
                     (s) => s.post('/sales/products/${widget.product['id']}/price', {
                           for (final k in _boxes.keys) k: at(k),
+                          'validFrom': isoDay(_from),
                           'note': _why.text.trim().isEmpty ? null : _why.text.trim(),
                         }))),
       ],
@@ -776,20 +916,42 @@ class _PricePageState extends State<_PricePage> {
         box('maxPrice', 'Highest price'),
         box('insuranceAmount', 'Insurance (optional)'),
         box('registrationAmount', 'Registration (optional)'),
+        _FromDay(_from, onChanged: (d) => setState(() => _from = d)),
         LabelField('Why does it change? (optional)', _why),
       ],
     );
   }
 }
 
+bool _later(Object? day) => day != null && dayOf(day).isAfter(SampleModel.today);
+String _dayWord(DateTime d) => d == SampleModel.today ? 'today' : plainDate(isoDay(d));
+
+class _FromDay extends StatelessWidget {
+  const _FromDay(this.day, {required this.onChanged});
+  final DateTime day;
+  final ValueChanged<DateTime> onChanged;
+  @override
+  Widget build(BuildContext context) => PickField(
+      'Starts from', day == SampleModel.today ? 'Today' : plainDate(isoDay(day)),
+      icon: Icons.event_outlined, onTap: () async {
+        final d = await pickDay(context, now: day);
+        if (d != null) onChanged(d);
+      });
+}
+
 class _GstPage extends StatefulWidget {
-  const _GstPage();
+  const _GstPage(this.kinds);
+  final Set<String> kinds;
   @override
   State<_GstPage> createState() => _GstPageState();
 }
 
 class _GstPageState extends State<_GstPage> {
   final _rate = TextEditingController(), _why = TextEditingController();
+  DateTime _from = SampleModel.today;
+
+  /// Null is every machine.
+  String? _kind;
 
   @override
   void dispose() {
@@ -810,14 +972,26 @@ class _GstPageState extends State<_GstPage> {
           PrimaryButton('Save GST', icon: Icons.check_rounded,
               onPressed: !ready
                   ? null
-                  : () => send(context, close: true, done: 'GST is $rate% from today',
-                      (s) => s.post('/sales/gst-rates',
-                          {'ratePercent': rate, 'reason': _why.text.trim()}))),
+                  : () => send(context, close: true,
+                      done: 'GST${_kind == null ? '' : ' for $_kind'} is ${_rate.text}% from ${_dayWord(_from)}',
+                      (s) => s.post('/sales/gst-rates', {
+                            'ratePercent': rate, 'category': _kind, 'validFrom': isoDay(_from),
+                            'reason': _why.text.trim(),
+                          }))),
       ],
       children: [
         if (may) ...[
           LabelField('New rate, in percent', _rate, number: true, onChanged: () => setState(() {}),
               help: 'New quotations start with it. Old ones do not change.'),
+          PickField('For which machines?', _kind ?? 'All machines', onTap: () async {
+            final k = await pickOne(context, 'For which machines?', [
+              const Choice('', 'All machines', '', Icons.done_all_rounded),
+              for (final k in widget.kinds)
+                Choice(k, 'Only $k', '', Icons.precision_manufacturing_outlined),
+            ]);
+            if (k != null) setState(() => _kind = k.value.isEmpty ? null : k.value);
+          }),
+          _FromDay(_from, onChanged: (d) => setState(() => _from = d)),
           LabelField('Why does it change?', _why, onChanged: () => setState(() {})),
         ],
         const GroupTitle('Rates until now'),
@@ -827,8 +1001,9 @@ class _GstPageState extends State<_GstPage> {
                   for (final r in rates)
                     CompactRow(
                         leading: const IconTile(Icons.percent_rounded, tone: Tone.amber, size: 40),
-                        title: '${numOf(r['ratePercent'])}%',
-                        text: 'from ${plainDate(r['validFrom'])}, ${textOf(r['changedByName'])}'
+                        title: '${numOf(r['ratePercent'])}%'
+                            '${r['category'] == null ? '' : ', only ${r['category']}'}',
+                        text: '${_later(r['validFrom']) ? 'starts' : 'from'} ${plainDate(r['validFrom'])}, ${textOf(r['changedByName'])}'
                             '${textOf(r['reason']).isEmpty ? '' : ', ${r['reason']}'}'),
                 ])),
       ],

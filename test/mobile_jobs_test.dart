@@ -98,14 +98,14 @@ void main() {
       await tap(tester, find.text('Tandula Mines'));
       await tap(tester, find.text('The advance has arrived'));
       expect(find.text('Copy it from the bank statement'), findsOneWidget);
-      await tester.enterText(find.byType(TextField).last, 'UTR 1234');
+      await tester.enterText(find.byType(TextField).at(1), 'UTR 1234');
       await tap(tester, find.text('The advance has arrived'));
       expect(find.text('₹20 lakh received, ₹1.12 Cr still due'), findsOneWidget);
       await tap(tester, find.textContaining('Money due'));
       await tap(tester, find.text('Kanker Infra'));
       // More than is due is refused.
       await tester.enterText(find.byType(TextField).first, '1300000');
-      await tester.enterText(find.byType(TextField).last, 'UTR 5678');
+      await tester.enterText(find.byType(TextField).at(1), 'UTR 5678');
       await tap(tester, find.text('Record this payment'));
       expect(find.text('Only ₹12,00,000 is still due'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, '1200000');

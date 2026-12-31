@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
+import '../job_widgets.dart';
+import '../kit.dart';
 import '../lead_widgets.dart';
 import '../pictures.dart';
 import '../sample_data.dart';
+import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -37,27 +40,27 @@ class _LogVisitPageState extends State<LogVisitPage> {
     ('Warm', 'Interested, not ready'),
     ('Cold', 'Not now'),
   ];
-  static const _nextVisits = [
-    ('Not planned', null), ('In 3 days', 3), ('In 1 week', 7), ('In 2 weeks', 14)];
-  late final _met = TextEditingController(text: widget.lead.contact);
-  late final _wanted = {for (final l in widget.lead.wants) l.model};
+  late final _met = TextEditingController(text: metBefore(widget.lead)),
+      _phone = TextEditingController(text: widget.lead.phone),
+      _site = TextEditingController(text: widget.lead.place);
+  late final _wishes = Wishes([for (final l in widget.lead.wants) (l.model, l.count, l.price)]);
   VisitPhoto? _photoTaken;
   bool _sending = false;
   int? _interest;
-  int _nextVisit = 0;
-
-  String get _nextVisitText => _nextVisits[_nextVisit].$2 == null
-      ? 'Not planned'
-      : shortDate(SampleModel.inDays(_nextVisits[_nextVisit].$2!));
+  DateTime? _nextVisit;
 
   List<(String, String)> get _report => [
         ('Met', _met.text.trim()),
-        ('Place', lead.place),
+        if (_phone.text.trim().isNotEmpty) ('Phone', _phone.text.trim()),
+        ('Place', _site.text.trim()),
         ('Time', 'Today, $_photoTime'),
         ('Result', _answers[_answer!].$2),
-        if (_wanted.isNotEmpty) ('Machines', _wanted.join(', ')),
+        if (_wishes.counts.isNotEmpty)
+          ('Machines', [
+            for (final w in _wishes.all.entries) Wishes.say(w.key, w.value),
+          ].join(', ')),
         ('Interest', _interests[_interest!].$1),
-        ('Next visit', _nextVisitText),
+        ('Next visit', _nextVisit == null ? 'Not planned' : shortDate(_nextVisit!)),
         if (_note.text.trim().isNotEmpty) ('Note', _note.text.trim()),
       ];
 
@@ -65,8 +68,10 @@ class _LogVisitPageState extends State<LogVisitPage> {
 
   @override
   void dispose() {
-    _note.dispose();
-    _met.dispose();
+    for (final c in [_note, _met, _phone, _site]) {
+      c.dispose();
+    }
+    _wishes.dispose();
     super.dispose();
   }
 
@@ -113,7 +118,6 @@ class _LogVisitPageState extends State<LogVisitPage> {
   Future<void> _send() async {
     if (_sending) return;
     _sending = true;
-    final next = _nextVisits[_nextVisit].$2;
     final ok = await saved(
         context,
         SampleScope.of(context).visitLogged(
@@ -123,9 +127,12 @@ class _LogVisitPageState extends State<LogVisitPage> {
                 met: _met.text.trim(),
                 result: _answers[_answer!].$2,
                 interest: _interests[_interest!].$1.toLowerCase(),
-                machines: _wanted,
+                machines: {..._wishes.counts.keys},
+                wishes: _wishes.all,
+                phone: _phone.text.trim(),
+                site: _site.text.trim(),
                 note: _note.text.trim(),
-                nextVisit: next == null ? null : SampleModel.inDays(next)),
+                nextVisit: _nextVisit),
             wantsQuotation: _answer == 0,
             report: _report));
     _sending = false;
@@ -216,8 +223,14 @@ class _LogVisitPageState extends State<LogVisitPage> {
                     : () => setState(() => _step = _Step.details)),
           ],
         _Step.details => [
-            PrimaryButton(_interest == null ? 'Choose how interested' : 'Next',
-                onPressed: _interest == null
+            PrimaryButton(
+                _interest == null
+                    ? 'Choose how interested'
+                    : _met.text.trim().isEmpty
+                        ? 'Write who you met'
+                        : _site.text.trim().isEmpty ? 'Write which site' : 'Next',
+                onPressed: _interest == null || _met.text.trim().isEmpty ||
+                        _site.text.trim().isEmpty
                     ? null
                     : () => setState(() => _step = _Step.check)),
           ],
@@ -366,25 +379,14 @@ class _LogVisitPageState extends State<LogVisitPage> {
           padding: const EdgeInsets.only(top: 6, left: 4),
           child: Text(_interests[_interest!].$2, style: AppText.meta)),
       title('Who did you meet?'),
-      TextField(
-          controller: _met,
-          textCapitalization: TextCapitalization.words,
-          style: AppText.body.copyWith(color: AppColors.ink)),
-      title('Machines they want'),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final m in SampleScope.of(context).machineNames)
-          ChoicePill(m,
-              selected: _wanted.contains(m),
-              onTap: () => setState(
-                  () => _wanted.contains(m) ? _wanted.remove(m) : _wanted.add(m))),
-      ]),
+      LabelField('Name', _met, onChanged: () => setState(() {})),
+      LabelField('Phone number (optional)', _phone, number: true),
+      LabelField('Which site?', _site, onChanged: () => setState(() {})),
+      const Text('Machines they want', style: AppText.title),
+      const SizedBox(height: 9),
+      WishesField(_wishes, onChanged: () => setState(() {})),
       title('Next visit'),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final (i, n) in _nextVisits.indexed)
-          ChoicePill(n.$1,
-              selected: _nextVisit == i,
-              onTap: () => setState(() => _nextVisit = i)),
-      ]),
+      NextVisitPills(_nextVisit, onChanged: (d) => setState(() => _nextVisit = d)),
     ];
   }
 
@@ -475,4 +477,96 @@ class _FramePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FramePainter old) => false;
+}
+
+/// The name on the lead, unless nobody has written one down yet.
+String metBefore(Lead lead) => lead.contact == noContact ? '' : lead.contact;
+
+/// Soon, or any other day.
+class NextVisitPills extends StatelessWidget {
+  const NextVisitPills(this.day, {super.key, required this.onChanged});
+  final DateTime? day;
+  final ValueChanged<DateTime?> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final soon = [
+      ('Not planned', null),
+      ('In 3 days', SampleModel.inDays(3)),
+      ('In 1 week', SampleModel.inDays(7)),
+      ('In 2 weeks', SampleModel.inDays(14)),
+    ];
+    final other = soon.every((s) => s.$2 != day);
+    return Wrap(spacing: 8, runSpacing: 8, children: [
+      for (final (name, d) in soon)
+        ChoicePill(name, selected: day == d, onTap: () => onChanged(d)),
+      ChoicePill(other ? shortDate(day!) : 'Another day', opens: true, selected: other,
+          onTap: () async {
+        final d = await pickDay(context, now: day);
+        if (d != null) onChanged(d);
+      }),
+    ]);
+  }
+}
+
+/// Puts a visit's report right, until the GM has checked it.
+class VisitReportPage extends StatefulWidget {
+  const VisitReportPage(this.lead, this.report, {super.key});
+  final Lead lead;
+  final Json report;
+  @override
+  State<VisitReportPage> createState() => _VisitReportPageState();
+}
+
+class _VisitReportPageState extends State<VisitReportPage> {
+  late final Json r = widget.report;
+  late final _met = TextEditingController(text: textOf(r['personMet'])),
+      _said = TextEditingController(text: textOf(r['remarks']));
+  late final _wishes = Wishes([
+    for (final w in rowsOf(r['machines'])) ('${w['name']}', 1, w['price'] as int?),
+  ]);
+  late DateTime? _next = r['nextVisitDate'] == null ? null : dayOf(r['nextVisitDate']);
+  String? _interest;
+
+  @override
+  void dispose() {
+    _met.dispose();
+    _said.dispose();
+    _wishes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    return JobPage(
+      title: 'Correct the report',
+      actions: [
+        PrimaryButton('Save the report', icon: Icons.check_rounded,
+            onPressed: _met.text.trim().isEmpty
+                ? null
+                : () => send(context, close: true, done: 'Report saved. Your GM will check it',
+                    (s) => s.post('/sales/visits/${Uri.encodeComponent('${r['id']}')}/report', {
+                          'personMet': _met.text.trim(),
+                          'remarks': _said.text.trim(),
+                          'nextVisitDate': _next == null ? null : isoDay(_next!),
+                          'temperature': _interest?.toLowerCase(),
+                          ...model.machinesSaid(_wishes.all),
+                        }))),
+      ],
+      children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
+            child: Text(widget.lead.customer, style: AppText.pageTitle)),
+        LabelField('Who did you meet?', _met, onChanged: () => setState(() {})),
+        LabelField('What was said?', _said, lines: 3),
+        const GroupTitle('How interested are they?'),
+        PillRow(const ['Hot', 'Warm', 'Cold'], selected: _interest ?? '',
+            onTap: (t) => setState(() => _interest = t)),
+        const GroupTitle('Machines they want'),
+        WishesField(_wishes, onChanged: () => setState(() {})),
+        const GroupTitle('Next visit'),
+        NextVisitPills(_next, onChanged: (d) => setState(() => _next = d)),
+      ],
+    );
+  }
 }

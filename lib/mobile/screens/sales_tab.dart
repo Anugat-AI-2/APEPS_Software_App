@@ -23,6 +23,14 @@ class _SalesTabState extends State<SalesTab> {
 
   /// Null shows everyone.
   LeadStep? _step;
+  bool _lost = false;
+  final _picked = <String, String>{};
+  static final _by = [
+    Sieve<Lead>('Order size', (l) => [moneyStep(l.lakh * 100000)], order: moneySteps),
+    Sieve<Lead>('Machine', (l) => [for (final w in l.wants) w.model]),
+    Sieve<Lead>('Added by', (l) => [l.addedBy]),
+    Sieve<Lead>('Where from', (l) => l.cameFrom, order: Lead.waysIn),
+  ];
 
   @override
   void dispose() {
@@ -32,6 +40,8 @@ class _SalesTabState extends State<SalesTab> {
 
   void _clear() => setState(() {
         _step = null;
+        _lost = false;
+        _picked.clear();
         _search.clear();
       });
 
@@ -39,10 +49,12 @@ class _SalesTabState extends State<SalesTab> {
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
     final query = _search.text.trim().toLowerCase();
-    final found = model.leads
+    final all = _lost ? model.lostLeads : model.leads;
+    final found = all
         .where((l) =>
             (_step == null || l.step == _step) &&
-            '${l.customer} ${l.contact} ${l.place} ${l.machine}'
+            Sieves.lets(l, _by, _picked) &&
+            '${l.customer} ${l.contact} ${l.place} ${l.machine} ${l.owner ?? ''} ${l.about}'
                 .toLowerCase()
                 .contains(query))
         .toList();
@@ -83,15 +95,28 @@ class _SalesTabState extends State<SalesTab> {
           clipBehavior: Clip.none,
           child: Row(children: [
             ChoicePill('All',
-                selected: _step == null,
-                onTap: () => setState(() => _step = null)),
+                selected: _step == null && !_lost,
+                onTap: () => setState(() {
+                      _step = null;
+                      _lost = false;
+                    })),
             for (final s in LeadStep.values) ...[
               const SizedBox(width: 8),
               ChoicePill(s.label,
-                  selected: _step == s, onTap: () => setState(() => _step = s)),
+                  selected: _step == s, onTap: () => setState(() {
+                        _step = s;
+                        _lost = false;
+                      })),
             ],
+            const SizedBox(width: 8),
+            ChoicePill('Lost', selected: _lost, onTap: () => setState(() {
+                  _step = null;
+                  _lost = true;
+                })),
           ]),
         ),
+        const SizedBox(height: 8),
+        Sieves<Lead>(all, _by, picked: _picked, onChanged: () => setState(() {})),
         if (found.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 56),
@@ -109,7 +134,7 @@ class _SalesTabState extends State<SalesTab> {
           RowGroup(indent: 66, children: [for (final l in waiting) LeadRow(l)]),
         ],
         if (moving.isNotEmpty) ...[
-          GroupTitle(mine ? 'Nothing to do now' : 'Open leads'),
+          GroupTitle(_lost ? 'Lost' : mine ? 'Nothing to do now' : 'Open leads'),
           RowGroup(indent: 66, children: [for (final l in moving) LeadRow(l)]),
         ],
       ],

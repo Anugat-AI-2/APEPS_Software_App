@@ -90,7 +90,7 @@ class SampleStore implements Store {
   Json _tender(String title, String office, String winner, String place, num value,
           {bool known = false}) =>
       {'id': _newId, 'title': title, 'division': office, 'awardee': winner, 'location': place,
-        'order_value_cr': value, 'order_date': _day(-9), 'contact_person': null,
+        'project': title.split(',').first.split(' ').first.toUpperCase(), 'order_value_cr': value, 'order_date': _day(-9), 'contact_person': null,
         'contact_no': null, 'is_existing_customer': known, 'lead_id': null,
         'lead_assigned_to': null};
   late final _papers = <Json>[
@@ -171,6 +171,10 @@ class SampleStore implements Store {
           'due': t.due, 'progressPct': t.done ? 100 : last?['percent'],
           'allowedTransitions': t.done ? const [] : const ['closed'],
           'canReportProgress': !t.done};
+      case ['sales', 'leads', 'classify']:
+        final old = _customers.where((c) =>
+            '${c['name']}'.toLowerCase() == ask['name']!.toLowerCase()).firstOrNull;
+        return {'kind': old == null ? 'new' : 'existing', 'purchases': old?['machines']};
       case ['sales', 'leads', final id, 'history']:
         final bought = _customers.where((c) => c['name'] == id).firstOrNull;
         return {
@@ -180,11 +184,15 @@ class SampleStore implements Store {
           'purchases': bought == null ? const [] : _sales(bought),
           'leads': const []};
       case ['sales', 'monthly-targets']:
+        final start = DateTime(part('year'), part('month'));
         final all = [
           for (final (i, s) in staff.where((s) => s.job == 'Sales Manager').indexed)
-            {'employeeId': s.name, 'employeeName': s.name, 'unitsTarget': 5, 'visitsTarget': 20,
-              'isSet': true, 'achievedUnits': [3, 5, 1][i], 'achievedVisits': [14, 17, 8][i],
-              ...?_targets['${s.name} ${part('year')} ${part('month')}']},
+            for (var n = 0; n < int.parse(ask['months'] ?? '1'); n++)
+              if (DateTime(start.year, start.month + n) case final m)
+                {'employeeId': s.name, 'employeeName': s.name, 'unitsTarget': 5, 'visitsTarget': 20,
+                  'year': m.year, 'month': m.month,
+                  'isSet': true, 'achievedUnits': [3, 5, 1][i], 'achievedVisits': [14, 17, 8][i],
+                  ...?_targets['${s.name} ${m.year} ${m.month}']},
         ];
         return model.role.visits
             ? all.where((t) => t['employeeId'] == model.role.person).toList() : all;
@@ -208,7 +216,7 @@ class SampleStore implements Store {
       case ['sales', 'leads', final id] when id != 'auto-approve':
         final l = model.leadCalled(id);
         return {
-          'title': l.customer, 'customerName': l.customer, 'contactPerson': l.contact,
+          'title': l.about.isEmpty ? l.customer : l.about, 'customerName': l.customer, 'contactPerson': l.contact,
           'contactNo': l.phone ?? '9400000000', 'town': l.place, 'pincode': '495001',
           'district': 'Ranchi', 'latitude': 23.3, 'longitude': 85.3, 'customerKind': 'new',
           'estimatedValue': '${l.lakh / 100}',
@@ -321,7 +329,9 @@ class SampleStore implements Store {
               for (final m in machines) QuoteLine('${m['modelId']}', m['quantity'] as int, null),
             ]),
             value: shortRupees(cr * 1e7), lakh: (cr * 100).round(), step: LeadStep.intro,
-            need: LeadNeed.bookVisit, next: 'Needs a visit booked'));
+            need: LeadNeed.bookVisit, next: 'Needs a visit booked')
+          ..addedBy = model.role.person
+          ..about = body['title'] == body['customerName'] ? '' : '${body['title']}');
       case ['sales', 'leads', 'assign']:
         final t = _tenders.firstWhere((t) => t['id'] == body['tenderId']);
         t['lead_id'] = _newId;
@@ -338,8 +348,10 @@ class SampleStore implements Store {
               'incentive_per_unit': t['incentivePerUnit']},
         ];
       case ['sales', 'products', final id, 'price']:
-        _prices[id]!.insert(0, {...body, 'validFrom': _day(0), 'setByName': model.role.person});
-        model.prices[id] = body['standardPrice'] as int;
+        _prices[id]!.insert(0, {...body, 'setByName': model.role.person});
+        if (!dayOf(body['validFrom']).isAfter(SampleModel.today)) {
+          model.prices[id] = body['standardPrice'] as int;
+        }
       case ['sales', 'products']:
         _prices['${body['name']}'] = [_price(1000000, 'First price', 0)];
       case ['sales', 'products', 'bulk']:
@@ -352,6 +364,8 @@ class SampleStore implements Store {
         break;
       case ['sales', 'products', final id, 'active']:
         body['isActive'] == true ? _paused.remove(id) : _paused.add(id);
+      case ['sales', 'visits', _, 'report']:
+        break;
       case ['sales', 'visits', final id, 'cancel']:
         final l = model.leadCalled(id);
         model.events.removeWhere((e) => e.lead == l && !e.done);
@@ -362,9 +376,9 @@ class SampleStore implements Store {
         final key = '${body['employeeId']} ${body['leaveTypeCode']}';
         _extra[key] = (_extra[key] ?? 0) + numOf(body['amount']);
       case ['sales', 'gst-rates']:
-        _gst.insert(0, {...body, 'validFrom': _day(0), 'changedByName': model.role.person});
+        _gst.insert(0, {...body, 'changedByName': model.role.person});
       case ['sales', 'customers']:
-        _customers.add({'id': body['name'], 'name': body['name'], 'district': body['location'],
+        _customers.add({...body, 'id': body['name'], 'name': body['name'], 'district': body['location'],
           'contactPerson': body['contactPerson'], 'contactNo': body['contactNo'], 'machines': 0,
           'totalAmount': 0, 'lastModel': null, 'lastInvoiceDate': null});
       case ['sales', 'tenders']:
@@ -412,7 +426,10 @@ class SampleStore implements Store {
   }
 
   @override
-  Future<dynamic> patch(String path, Json body) async {
+  Future<dynamic> patch(String path, Json changes) async {
+    final body = {
+      for (final e in changes.entries) e.key: e.value is Cleared ? null : e.value,
+    };
     if (_admin.patch(Uri.parse(path).pathSegments, body)) return {};
     if (Uri.parse(path).pathSegments case ['tasks', final id, 'status']) {
       _task(id).done = body['status'] == 'closed';
@@ -421,7 +438,7 @@ class SampleStore implements Store {
       if (body['status'] != 'CANCELLED') await post('/meetings', body);
     } else if (Uri.parse(path).pathSegments case ['sales', 'customers', final id]) {
       _customers.firstWhere((c) => c['id'] == id).addAll({
-        ...body, if (body['location'] != '') 'district': body['location'],
+        ...body, if (body['location'] != null) 'district': body['location'],
       });
     } else if (Uri.parse(path).pathSegments case ['sales', 'leads', final id]) {
       model.changeLead(id, body);
