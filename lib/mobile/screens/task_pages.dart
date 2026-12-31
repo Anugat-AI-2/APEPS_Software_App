@@ -5,16 +5,12 @@ import '../components.dart';
 import '../dates.dart';
 import '../job_widgets.dart';
 import '../kit.dart';
+import '../lead_widgets.dart';
 import '../sample_data.dart';
 import '../store.dart';
+import '../task_words.dart';
 import '../theme.dart';
 import '../widgets.dart';
-
-const _states = {
-  'assigned': ('Not started', Tone.grey), 'in_progress': ('Being done', Tone.blue),
-  'in_review': ('Waiting for a check', Tone.amber), 'delayed': ('Delayed', Tone.red),
-  'closed': ('Finished', Tone.green), 'cancelled': ('Called off', Tone.grey),
-};
 
 /// One task: what it is, how far it is, and everything that happened to it.
 class TaskPage extends StatelessWidget {
@@ -33,9 +29,11 @@ class TaskPage extends StatelessWidget {
   }
 
   Widget _page(BuildContext context, String at, Json t, List<Json> events, List<Json> steps) {
+    final words = TaskWords.read(t['title'], t['description']);
+    final mayChange = mayChangeTask(SampleScope.of(context), t);
     final can = [for (final s in t['allowedTransitions'] as List? ?? const []) '$s'];
     final status = '${t['status']}', progress = numOf(t['progressPct']);
-    final (state, tone) = _states[status] ?? (status, Tone.grey);
+    final (state, tone) = taskStates[status] ?? (status, Tone.grey);
 
     Future<void> move(String to, String done, {String? note}) => send(context, done: done,
         (s) => s.patch('$at/status', {
@@ -62,11 +60,13 @@ class TaskPage extends StatelessWidget {
     return JobPage(title: 'Task', actions: [?main], children: [
       Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-          child: Text('${t['title']}', style: AppText.pageTitle)),
+          child: Text(words.title, style: AppText.pageTitle)),
       Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 12),
         child: Wrap(spacing: 8, runSpacing: 6, children: [
           StatusPill(state, icon: Icons.flag_outlined, tone: tone),
+          if (words.priority != TaskWords.normal)
+            StatusPill(words.priority, icon: Icons.priority_high_rounded, tone: priorityTone(words.priority)),
           if (t['isOverdue'] == true && status != 'closed') const StatusPill('Late', icon: Icons.schedule_rounded, tone: Tone.red),
         ]),
       ),
@@ -76,9 +76,14 @@ class TaskPage extends StatelessWidget {
             : [plainDate(t['deadlineDate']), if (t['deadlineTime'] != null) '${t['deadlineTime']}'].join(', ')),
         ('Who does it', textOf(t['assigneeName'])),
         ('Given by', t['isSelfAssigned'] == true ? '' : textOf(t['assignerName'])),
-        ('Details', textOf(t['description'])),
+        ('Customer', words.customer),
+        ('Details', words.details),
         ('Why called off', textOf(t['cancellationRemark'])),
       ]),
+      if (mayChange) ...[
+        const SizedBox(height: 10),
+        QuietButton('Change this task', () => open(context, AddTaskPage(task: t))),
+      ],
       const GroupTitle('How far is it?'),
       AppCard(
         child: Parts([
@@ -106,9 +111,8 @@ class TaskPage extends StatelessWidget {
             LinkRow(Icons.replay_rounded, 'Open it again', 'There is more to do',
                 onTap: () => move('in_progress', 'Open again')),
           if (can.contains('delayed'))
-            LinkRow(Icons.schedule_rounded, 'It will be late', 'Say why', tone: Tone.amber,
-                onTap: () => why('delayed', 'Why will it be late?', 'Saved. They can see why.',
-                    const ['Waiting for somebody', 'Too much other work', 'The customer moved it'])),
+            LinkRow(Icons.schedule_rounded, 'It will be late', 'Say why, and by when', tone: Tone.amber,
+                onTap: () => _late(context, at, mayChange)),
           if (can.contains('cancelled'))
             LinkRow(Icons.close_rounded, 'Call it off', 'It does not need doing', tone: Tone.red,
                 onTap: () => why('cancelled', 'Why is it called off?', 'Task called off',
@@ -124,7 +128,7 @@ class TaskPage extends StatelessWidget {
           for (final e in events)
             ('${e['recordedAt']}', Icons.flag_outlined,
                 e['fromStatus'] == null
-                    ? t['isSelfAssigned'] == true ? 'Added' : 'Given' : _states[e['toStatus']]?.$1 ?? '${e['toStatus']}',
+                    ? t['isSelfAssigned'] == true ? 'Added' : 'Given' : taskStates[e['toStatus']]?.$1 ?? '${e['toStatus']}',
                 [if (e['fromStatus'] != null) textOf(e['note']), textOf(e['actorName'])].where((x) => x.isNotEmpty).join(', ')),
         ]..sort((a, b) => b.$1.compareTo(a.$1)))
           CompactRow(
@@ -133,6 +137,25 @@ class TaskPage extends StatelessWidget {
               text: '${momentText(at)}${text.isEmpty ? '' : ', $text'}'),
       ]),
     ]);
+  }
+
+  /// Only whoever gave the task may move its day. Everybody else says the new
+  /// day in the note, for them to read.
+  Future<void> _late(BuildContext page, String at, bool mayMove) async {
+    final said = await showModalBottomSheet<(String, DateTime?)>(
+        context: page, isScrollControlled: true, useSafeArea: true,
+        builder: (_) => const _LateSheet());
+    if (said == null || !page.mounted) return;
+    final (why, day) = said;
+    await send(page,
+        done: day == null ? 'Saved. They can see why.' : 'Saved: ready by ${shortDate(day)}',
+        (s) async {
+      if (day != null && mayMove) await s.patch(at, {'deadlineDate': isoDay(day)});
+      await s.patch('$at/status', {
+        'status': 'delayed',
+        'note': day == null ? why : '$why. New date: ${longDate(day)}',
+      });
+    });
   }
 
   Future<void> _report(BuildContext page, String at, int now) async {
@@ -182,23 +205,78 @@ class _ProgressSheetState extends State<_ProgressSheet> {
       );
 }
 
-/// A task for yourself, or for somebody else when you may give work.
+class _LateSheet extends StatefulWidget {
+  const _LateSheet();
+  @override
+  State<_LateSheet> createState() => _LateSheetState();
+}
+
+class _LateSheetState extends State<_LateSheet> {
+  static const _reasons = [
+    'Waiting for the customer', 'Waiting for somebody here', 'Papers are not ready',
+    'The machine is not here', 'Too much other work', 'Personal reason',
+  ];
+  final _note = TextEditingController();
+  String _why = '';
+  DateTime? _day;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final why = [_why, _note.text.trim()].where((t) => t.isNotEmpty).join(': ');
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Parts([
+        const Text('Why will it be late?', style: AppText.pageTitle),
+        const Text('The other person can read this.', style: AppText.body),
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final r in _reasons)
+            ChoicePill(r, selected: _why == r, onTap: () => setState(() => _why = r)),
+        ]),
+        const SizedBox(height: 14),
+        LabelField('A note (optional)', _note, onChanged: () => setState(() {})),
+        PickField('When will it be ready?', _day == null ? null : longDate(_day!),
+            hint: 'I do not know yet', icon: Icons.event_rounded, onTap: () async {
+          final d = await pickDay(context, now: _day);
+          if (d != null && mounted) setState(() => _day = d);
+        }),
+        PrimaryButton(why.isEmpty ? 'Choose a reason' : 'Save',
+            onPressed: why.isEmpty ? null : () => Navigator.of(context).pop((why, _day))),
+      ]),
+    );
+  }
+}
+
+/// A task for yourself or for somebody else, or one that is changed.
 class AddTaskPage extends StatefulWidget {
-  const AddTaskPage({super.key});
+  const AddTaskPage({super.key, this.task});
+  final Json? task;
   @override
   State<AddTaskPage> createState() => _AddTaskPageState();
 }
 
 class _AddTaskPageState extends State<AddTaskPage> {
-  final _title = TextEditingController(), _more = TextEditingController();
+  late final _was = TaskWords.read(widget.task?['title'], widget.task?['description']);
+  late final _title = TextEditingController(text: _was.title);
+  late final _customer = TextEditingController(text: _was.customer);
+  late final _more = TextEditingController(text: _was.details);
+  late String _priority = _was.priority;
   Choice<String>? _who;
-  DateTime? _day;
-  String? _time;
+  late DateTime? _day = widget.task?['deadlineDate'] == null
+      ? null : dayOf(widget.task!['deadlineDate']);
+  late String? _time = widget.task?['deadlineTime'] as String?;
 
   @override
   void dispose() {
-    _title.dispose();
-    _more.dispose();
+    for (final c in [_title, _customer, _more]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -210,37 +288,84 @@ class _AddTaskPageState extends State<AddTaskPage> {
     if (who != null) setState(() => _who = who.value.isEmpty ? null : who);
   }
 
+  Future<void> _save() {
+    final words = TaskWords(_title.text.trim(), priority: _priority,
+        customer: _customer.text.trim(), details: _more.text.trim());
+    final day = _day == null ? null : isoDay(_day!), time = _day == null ? null : _time;
+    final old = widget.task;
+    if (old == null) {
+      return send(context, close: true,
+          done: _who == null ? 'Task added' : 'Given to ${_who!.title}',
+          (s) => s.post('/tasks', {
+                'title': words.asTitle, 'assigneeId': _who?.value,
+                'description': words.asDescription, 'deadlineDate': day, 'deadlineTime': time,
+              }));
+    }
+    // A day that has passed may stay as it is, but may not be sent again.
+    return send(context, close: true, done: 'Task saved',
+        (s) => s.patch('/tasks/${Uri.encodeComponent('${old['id']}')}', {
+              'title': words.asTitle,
+              'description': words.asDescription ?? const Cleared(),
+              if (day != old['deadlineDate']) 'deadlineDate': day ?? const Cleared(),
+              if (time != old['deadlineTime']) 'deadlineTime': time ?? const Cleared(),
+            }));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ready = _title.text.trim().isNotEmpty;
-    return JobPage(title: 'New task', actions: [
-      PrimaryButton(!ready ? 'Write what to do' : _who == null ? 'Save task' : 'Give to ${_who!.title.split(' ').first}',
-          onPressed: !ready
-              ? null
-              : () => send(context, close: true,
-                  done: _who == null ? 'Task added' : 'Given to ${_who!.title}',
-                  (s) => s.post('/tasks', {
-                        'title': _title.text.trim(), 'assigneeId': _who?.value,
-                        'description': _more.text.trim().isEmpty ? null : _more.text.trim(),
-                        'deadlineDate': _day == null ? null : isoDay(_day!), 'deadlineTime': _time,
-                      }))),
+    final ready = _title.text.trim().isNotEmpty, today = SampleModel.today;
+    final quick = {
+      'Today': today, 'Tomorrow': SampleModel.inDays(1),
+      // Sunday closes the week, as on the website.
+      'This week': SampleModel.inDays(DateTime.sunday - today.weekday),
+    };
+    final picked = _day == null
+        ? 'No date'
+        : quick.entries.where((e) => e.value == _day).firstOrNull?.key;
+    return JobPage(title: widget.task == null ? 'New task' : 'Change this task', actions: [
+      PrimaryButton(
+          !ready ? 'Write what to do' : widget.task != null
+              ? 'Save the changes' : _who == null ? 'Save task' : 'Give to ${_who!.title.split(' ').first}',
+          onPressed: ready ? _save : null),
     ], children: [
       LabelField('What needs doing?', _title, onChanged: () => setState(() {})),
-      if (SampleScope.of(context).may('tasks.assign'))
+      if (widget.task == null)
         PickField('Who should do it?', _who?.title ?? 'Me', onTap: _pick),
-      PickField('By which day? (optional)', _day == null ? null : longDate(_day!),
-          icon: Icons.event_rounded, onTap: () async {
-        final d = await pickDay(context, now: _day);
-        if (d != null) setState(() => _day = d);
-      }),
+      const _Ask('How urgent is it?'),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final p in TaskWords.priorities)
+          ChoicePill(p, selected: _priority == p, onTap: () => setState(() => _priority = p)),
+      ]),
+      const SizedBox(height: 16),
+      const _Ask('By which day?'),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final e in quick.entries)
+          ChoicePill(e.key, selected: picked == e.key, onTap: () => setState(() => _day = e.value)),
+        ChoicePill(picked == null ? shortDate(_day!) : 'Another day',
+            opens: true, selected: picked == null, onTap: () async {
+          final d = await pickDay(context, now: (_day?.isBefore(today) ?? true) ? today : _day);
+          if (d != null && mounted) setState(() => _day = d);
+        }),
+        ChoicePill('No date', selected: picked == 'No date', onTap: () => setState(() => _day = null)),
+      ]),
+      const SizedBox(height: 16),
       if (_day != null)
         PickField('At what time? (optional)', _time, icon: Icons.schedule_rounded, onTap: () async {
           final t = await pickTime(context);
-          if (t != null) setState(() => _time = t);
+          if (t != null && mounted) setState(() => _time = t);
         }),
+      LabelField('For which customer? (optional)', _customer, hint: 'Company name'),
       LabelField('More details (optional)', _more, lines: 3),
     ]);
   }
+}
+
+class _Ask extends StatelessWidget {
+  const _Ask(this.text);
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+      padding: const EdgeInsets.only(left: 2, bottom: 8), child: Text(text, style: AppText.row));
 }
 
 Future<List<Choice<String>>?> _people(BuildContext context) async {

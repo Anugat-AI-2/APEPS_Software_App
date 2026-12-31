@@ -180,7 +180,8 @@ void main() {
   });
 
   group('the test strip', () {
-    Future<(LiveModel, _Server, _Phone)> signedIn(WidgetTester tester, Object? test) async {
+    Future<(LiveModel, _Server, _Phone)> signedIn(WidgetTester tester, Object? test,
+        {String? version}) async {
       SharedPreferences.setMockInitialValues({'apeps.welcomed.me': true});
       final server = _Server(), phone = _Phone();
       server.answers['/auth/me'] = {
@@ -191,6 +192,9 @@ void main() {
         {'id': 'me', 'name': 'Test Person', 'roleLabel': 'Finance Manager', 'unitName': null},
         {'id': 'h', 'name': 'Hina Test', 'roleLabel': 'HR', 'unitName': 'TEST North'},
       ];
+      if (version != null) {
+        server.answers['/releases/mine'] = {'live': 'V2.003', 'testing': version};
+      }
       final model = LiveModel(Api('http://test', client: MockClient(server.call)), const {},
           accounts: SampleAccounts(), messages: phone,
           memory: await SharedPreferences.getInstance());
@@ -218,8 +222,9 @@ void main() {
     });
 
     testWidgets('a company tester looks as somebody else, and comes back', (tester) async {
-      final (model, server, phone) =
-          await signedIn(tester, {'isTest': true, 'kind': 'staff', 'actedBy': null});
+      final (model, server, phone) = await signedIn(tester,
+          {'isTest': true, 'kind': 'staff', 'actedBy': null}, version: 'V2.004');
+      expect(find.text('Test: made-up data, V2.004'), findsOneWidget);
       await tester.tap(find.text('View as'));
       await tester.pumpAndSettle();
       expect(find.text('Test Person'), findsNothing);
@@ -245,7 +250,7 @@ void main() {
       await tester.tap(find.text('Back to me'));
       await tester.pumpAndSettle();
       expect(server.eyes['/auth/me'], isNull);
-      expect(find.text('Test: made-up data'), findsOneWidget);
+      expect(find.text('Test: made-up data, V2.004'), findsOneWidget);
     });
   });
 }

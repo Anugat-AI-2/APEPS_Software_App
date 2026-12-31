@@ -25,6 +25,15 @@ class CompactPage extends StatelessWidget {
   final List<Widget> children;
   @override
   Widget build(BuildContext context) {
+    // Opened from another page instead of the menu, it brings its own frame.
+    // Without one, text has yellow lines under it.
+    if (Scaffold.maybeOf(context) == null) {
+      return Scaffold(body: PageBackground(child: Builder(builder: _page)));
+    }
+    return _page(context);
+  }
+
+  Widget _page(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,

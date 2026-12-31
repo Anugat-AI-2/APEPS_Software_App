@@ -68,6 +68,10 @@ class CustomerPage extends StatelessWidget {
                     onPressed: () => lead.need.run(context, lead),
                     icon: Icon(lead.need.icon, size: 20),
                     label: Text(lead.need.label)),
+                ] else if (!mine && unfinished &&
+                    lead.step.index < LeadStep.finance.index && visits.every((v) => v.done)) ...[
+                  const SizedBox(height: 12),
+                  _AskOwner(lead),
                 ],
               ]),
             ),
@@ -100,8 +104,8 @@ class CustomerPage extends StatelessWidget {
                         : v.done || !mine || lead.bookedVisit == null
                         ? null
                         : TextButton(
-                            onPressed: () => cancelVisit(context, lead),
-                            child: const Text('Cancel'))),
+                            onPressed: () => changeVisit(context, lead, v),
+                            child: const Text('Change'))),
               ]),
             ],
             const GroupTitle('Details'),
@@ -146,5 +150,36 @@ class CustomerPage extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Only whoever works on a lead may book its visit. Everybody else can ask
+/// them to: it lands in their tasks.
+class _AskOwner extends StatefulWidget {
+  const _AskOwner(this.lead);
+  final Lead lead;
+  @override
+  State<_AskOwner> createState() => _AskOwnerState();
+}
+
+class _AskOwnerState extends State<_AskOwner> {
+  bool _asked = false;
+  @override
+  Widget build(BuildContext context) {
+    final lead = widget.lead, model = SampleScope.of(context);
+    final who = lead.owner ?? (model.isLive ? null : AppRole.salesManager.person);
+    if (who == null) return const SizedBox.shrink();
+    return OutlinedButton.icon(
+        onPressed: _asked ? null : () async {
+          final ok = await send(context, done: '$who has it as a task now', (s) => s.post('/tasks', {
+                'title': 'Schedule the visit: ${lead.customer}',
+                'description': '${model.person} asks you to book the next visit for ${lead.customer} '
+                    '(speak to: ${lead.contact}).',
+                'assigneeId': lead.ownerId ?? who,
+              }));
+          if (ok && mounted) setState(() => _asked = true);
+        },
+        icon: Icon(_asked ? Icons.check_rounded : Icons.event_rounded, size: 20),
+        label: Text(_asked ? 'Asked $who' : 'Ask $who to book the visit'));
   }
 }

@@ -69,11 +69,19 @@ class _SitePainter extends CustomPainter {
 }
 
 class PersonAvatar extends StatelessWidget {
-  const PersonAvatar({super.key, this.size = 44});
+  const PersonAvatar({super.key, this.size = 44, this.picture = 4});
   final double size;
+
+  /// One of [count], from 0.
+  final int picture;
+  static const count = 20;
+
+  /// Everybody has a picture from the start: the website picks the same one.
+  static int first(String who) =>
+      who.codeUnits.fold(0, (h, c) => (h * 31 + c) & 0xFFFFFFFF) % count;
   @override
   Widget build(BuildContext context) => ClipOval(
-        child: Image.asset('assets/mobile/avatars/05.webp',
+        child: Image.asset('assets/mobile/avatars/${'${picture + 1}'.padLeft(2, '0')}.webp',
             width: size, height: size, fit: BoxFit.cover,
             excludeFromSemantics: true));
 }

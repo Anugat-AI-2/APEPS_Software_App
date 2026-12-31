@@ -129,42 +129,108 @@ class WorkRow extends StatelessWidget {
 }
 
 /// A role's main list: what is waiting, by kind, then what is settled.
-class WorkPage extends StatelessWidget {
+class WorkPage extends StatefulWidget {
   const WorkPage(this.page, {super.key, required this.onHelp});
   final AppPage page;
   final VoidCallback onHelp;
   @override
+  State<WorkPage> createState() => _WorkPageState();
+}
+
+class _WorkPageState extends State<WorkPage> {
+  String _query = '';
+  bool _busy = false;
+
+  /// A leave on a day with visits needs a look of its own.
+  static bool _clear(WorkItem w) =>
+      w.kind == 'Leave' && w.facts.every((f) => f.$1 != 'Careful');
+
+  Future<void> _allLeave(List<WorkItem> leave) async {
+    if (!await sure(context, 'Say yes to ${leave.length} leave requests?',
+            '${leave.map((w) => w.title).toSet().join(', ')}. '
+                'The days are taken off at once.', 'Yes to all') ||
+        !mounted) {
+      return;
+    }
+    final model = SampleScope.of(context);
+    setState(() => _busy = true);
+    var done = 0;
+    String? wrong;
+    for (final w in leave) {
+      final said = await model.decide(w, true, w.choices.first.result);
+      said == null ? done++ : wrong ??= '${w.title}: $said';
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showNote(context, wrong == null ? '$done approved' : '$done approved. $wrong');
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final items = SampleScope.of(context).workOn(page);
-    final open = items.where((w) => w.result == null).toList();
+    final model = SampleScope.of(context), page = widget.page;
+    final items = model.workOn(page);
+    final waiting = items.where((w) => w.result == null).toList();
+    final open_ = [
+      for (final w in waiting)
+        if ('${w.title} ${w.text} ${w.facts.map((f) => f.$2).join(' ')}'
+            .toLowerCase().contains(_query)) w,
+    ];
     final done = items.where((w) => w.result != null).toList();
+    final leave = waiting.where(_clear).toList();
     return CompactPage(
       title: page.label,
-      subtitle: open.isEmpty ? 'Nothing is waiting' : '${open.length} waiting for you',
-      onHelp: onHelp,
+      subtitle: waiting.isEmpty ? 'Nothing is waiting' : '${waiting.length} waiting for you',
+      onHelp: widget.onHelp,
       children: [
-        if (open.isNotEmpty)
-          HeroCard('Waiting for you', '${open.length}',
+        if (waiting.isNotEmpty)
+          HeroCard('Waiting for you', '${waiting.length}',
               icon: page.icon,
               part: share(done.length, items.length),
               facts: [
                 (
-                  '${open.where((w) => w.late).length}',
+                  '${waiting.where((w) => w.late).length}',
                   'late',
                 ),
-                ('${{for (final w in open) w.kind}.length}', 'kinds of work'),
+                ('${{for (final w in waiting) w.kind}.length}', 'kinds of work'),
                 ('${done.length}', 'done today'),
               ]),
-        if (open.isEmpty)
+        if (waiting.isNotEmpty) const SizedBox(height: 10),
+        if (waiting.length > 5 || _query.isNotEmpty) ...[
+          SearchField(hint: 'Find a person or customer',
+              onChanged: (q) => setState(() => _query = q)),
+          const SizedBox(height: 10),
+        ],
+        if (waiting.isEmpty)
           const RowGroup(children: [
             CompactRow(
                 leading: IconTile(Icons.check_rounded, tone: Tone.green, size: 40),
                 title: 'All clear',
                 text: 'New ones will show up here'),
-          ]),
-        for (final kind in {for (final w in open) w.kind})
-          ..._group(kind, open.where((w) => w.kind == kind).toList(), true),
+          ])
+        else if (open_.isEmpty)
+          const Nothing('Nothing found', 'Try another name', icon: Icons.search_off_rounded),
+        for (final kind in {for (final w in open_) w.kind}) ...[
+          ..._group(kind, open_.where((w) => w.kind == kind).toList(), true),
+          if (kind == 'Leave' && leave.length > 1 && _query.isEmpty) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+                onPressed: _busy ? null : () => _allLeave(leave),
+                icon: const Icon(Icons.done_all_rounded, size: 20),
+                label: Text(_busy
+                    ? 'Saving...'
+                    : leave.length == open_.where((w) => w.kind == kind).length
+                        ? 'Yes to all ${leave.length}'
+                        : 'Yes to the ${leave.length} without booked visits')),
+          ],
+        ],
         if (done.isNotEmpty) ..._group('Done today', done, false),
+        if (page == AppPage.approvals && model.role == AppRole.hr) ...[
+          const SizedBox(height: 14),
+          RowGroup(children: [
+            LinkRow(Icons.folder_shared_outlined, 'Papers checked before', 'Find one again and open it',
+                onTap: () => open(context, const CheckedPapersPage())),
+          ]),
+        ],
       ],
     );
   }
@@ -447,17 +513,17 @@ class RoleAvatar extends StatelessWidget {
   final AppRole role;
   final double size;
   @override
-  Widget build(BuildContext context) => role == AppRole.salesManager &&
-          !SampleScope.of(context).isLive
-      ? PersonAvatar(size: size)
-      : ClipOval(
-          child: Monogram(
-              !SampleScope.of(context).isLive
-                  ? role.person
-                  : role == SampleScope.of(context).role
-                      ? SampleScope.of(context).person
-                      : role.label.replaceAll(RegExp('[^A-Za-z ]'), ' '),
-              size: size));
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    final picture = role == model.role
+        ? model.picture : !model.isLive && role == AppRole.salesManager ? 4 : null;
+    return picture != null
+        ? PersonAvatar(size: size, picture: picture)
+        : ClipOval(
+            child: Monogram(
+                model.isLive ? role.label.replaceAll(RegExp('[^A-Za-z ]'), ' ') : role.person,
+                size: size));
+  }
 }
 
 /// The strip that shows whose app this is.
@@ -553,9 +619,8 @@ class _TestStrip extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                      room.actingFor == null
-                          ? 'Test: made-up data'
-                          : 'Test: as ${model.person}',
+                      '${room.actingFor == null ? 'Test: made-up data' : 'Test: as ${model.person}'}'
+                          '${room.version.isEmpty ? '' : ', ${room.version}'}',
                       style: AppText.meta.copyWith(color: AppColors.amberText)),
                   if (room.maySwitch || room.actingFor != null)
                     Row(mainAxisSize: MainAxisSize.min, children: [

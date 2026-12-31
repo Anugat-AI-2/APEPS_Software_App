@@ -6,6 +6,7 @@ import '../components.dart';
 import '../job_widgets.dart';
 import '../jobs.dart';
 import '../sample_data.dart';
+import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../work.dart';
@@ -106,7 +107,6 @@ class _Totals extends StatelessWidget {
   final Quote q;
   @override
   Widget build(BuildContext context) {
-    String percent(double v) => v == v.roundToDouble() ? '${v.round()}' : '$v';
     return HeroCard('Total', rupees(q.total),
         icon: Icons.request_quote_outlined,
         note: q.insurance == null
@@ -119,6 +119,8 @@ class _Totals extends StatelessWidget {
         ]);
   }
 }
+
+String percent(num v) => v == v.roundToDouble() ? '${v.round()}' : '$v';
 
 /// The same form asks for a quotation and prepares one, as on the website.
 /// It starts filled in, so most people only check it.
@@ -144,7 +146,7 @@ class _QuotePageState extends State<QuotePage> {
   bool get _asking => widget.lead != null;
 
   TextEditingController _c(String text) => TextEditingController(text: text);
-  late final _gst = _c('${q.gst.round()}'), _tcs = _c('${q.tcs.round()}'),
+  late final _gst = _c(percent(q.gst)), _tcs = _c(percent(q.tcs)),
       _insurance = _c(''), _site = _c(q.site), _rto = _c(q.rto),
       _extras = _c(q.extras), _gstin = _c(q.gstin), _pan = _c(q.pan),
       _note = _c(q.note);
@@ -155,6 +157,31 @@ class _QuotePageState extends State<QuotePage> {
   final Set<_Part> _open = {};
   bool _insuranceExtra = false, _tried = false;
   PdfFile? _pdf;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _usual());
+  }
+
+  /// Fills in the company's own GST rate and insurance, unless somebody typed.
+  Future<void> _usual() async {
+    if (!mounted || q.lines.isEmpty) return;
+    final before = _gst.text;
+    try {
+      final now = await SampleScope.of(context).usualPrices(q.lines.first.model);
+      if (!mounted) return;
+      if (now.gst case final rate? when !q.gstChosen && _gst.text == before) {
+        _gst.text = percent(rate);
+        setState(() => q.gst = rate.toDouble());
+      }
+      if (now.insurance case final cost? when _insurance.text.isEmpty) {
+        _insurance.text = groupDigits('$cost');
+      }
+    } on ApiProblem {
+      // Then the person writes the rate.
+    }
+  }
 
   TextEditingController _priceBox(QuoteLine l) =>
       _c(l.price == null ? '' : groupDigits('${l.price}'));

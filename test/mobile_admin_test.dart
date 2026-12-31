@@ -115,6 +115,8 @@ void main() {
       await write(t, 'Name of the company', 'Kanker Infra');
       await tap(t, find.text('Save this line'));
       await tap(t, find.text('Save 3 lines'));
+      expect(find.text('1 outside Jharkhand'), findsOneWidget);
+      await tap(t, find.text('Save them anyway'));
       expect(rowsOf(await s.get('/sales/tender-imports/l1/rows')).every((l) => l['status'] == 'committed'),
           isTrue);
       await tap(t, find.byTooltip('Back'));

@@ -4,7 +4,9 @@ import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
 import '../jobs.dart';
+import '../kit.dart';
 import '../sample_data.dart';
+import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -109,4 +111,51 @@ class _PapersPageState extends State<PapersPage> {
                     onPressed: () => setState(() => _said[paper] = ''),
                     icon: const Icon(Icons.check_rounded, color: AppColors.green)),
               ]));
+}
+
+/// Joining papers that were decided before, newest first.
+class CheckedPapersPage extends StatefulWidget {
+  const CheckedPapersPage({super.key});
+  @override
+  State<CheckedPapersPage> createState() => _CheckedPapersPageState();
+}
+
+class _CheckedPapersPageState extends State<CheckedPapersPage> {
+  static const _names = {
+    'photo': 'Photo', 'marksheet': 'Marksheet', 'aadhaar': 'Aadhaar', 'pan': 'PAN',
+  };
+  String _query = '';
+  @override
+  Widget build(BuildContext context) => JobPage(title: 'Papers checked before', actions: const [], children: [
+        SearchField(hint: 'Find a person, staff ID or dealership',
+            onChanged: (q) => setState(() => _query = q)),
+        const SizedBox(height: 10),
+        Loaded(
+            load: (s) async => rowsOf(await s.get('/hr/onboarding/documents?queue=decided')),
+            builder: (context, all) {
+              final found = [
+                for (final d in all)
+                  if ('${d['employeeName']} ${d['employeeCode']} ${d['employeeUnit']}'
+                      .toLowerCase().contains(_query)) d,
+              ];
+              return found.isEmpty
+                  ? const Nothing('No papers here', 'They show up once they are checked')
+                  : RowGroup(indent: 66, children: [
+                      for (final d in found)
+                        if (d['status'] == 'verified' case final yes)
+                          LinkRow(yes ? Icons.check_rounded : Icons.undo_rounded,
+                              '${d['employeeName']}, ${_names[d['docType']] ?? d['docType']}',
+                              [
+                                yes ? 'Approved' : 'Sent back',
+                                if (d['verifiedAt'] != null) momentText(d['verifiedAt']),
+                                if (!yes) textOf(d['rejectionReason']),
+                              ].where((t) => t.isNotEmpty).join(', '),
+                              tone: yes ? Tone.green : Tone.amber, onTap: () async {
+                            final wrong =
+                                await SampleScope.of(context).openCheckedPaper('${d['id']}');
+                            if (wrong != null && context.mounted) showNote(context, wrong);
+                          }),
+                    ]);
+            }),
+      ]);
 }
