@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../accounts.dart';
 import '../dates.dart';
 import '../jobs.dart';
+import '../../app_config.dart';
 import '../kit.dart' show Choice, leaveNames, roleName;
 import '../roles.dart';
 import '../sample_data.dart';
@@ -180,7 +181,7 @@ class LiveModel extends SampleModel {
   }
 
   @override
-  String webPage(String name) => '${Uri.parse(api.server).origin}/$name';
+  String webPage(String name) => '${AppConfig.prodWebUrl}/$name';
   @override
   Future<bool> allow(String what) => allowOnPhone(what);
   @override
