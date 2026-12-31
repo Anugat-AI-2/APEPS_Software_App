@@ -142,6 +142,21 @@ void main() {
     await walk(tester);
   });
 
+  testWidgets('pages never slide under the clock of the phone', (tester) async {
+    phone(tester, const Size(412, 892), 1);
+    tester.view.padding = const FakeViewPadding(top: 40, bottom: 24);
+    await tester.pumpWidget(const MobileSampleApp(skipIntro: true));
+    await tester.pumpAndSettle();
+    for (final name in ['Home', 'Sales', 'Tasks', 'More']) {
+      await tab(tester, name);
+      final page = find.byWidgetPredicate((w) =>
+          w is SingleChildScrollView && w.scrollDirection == Axis.vertical).hitTestable().first;
+      await tester.drag(page, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(page).dy, 40, reason: name);
+    }
+  });
+
   testWidgets('undo brings a finished task back', (tester) async {
     phone(tester, const Size(412, 892), 1);
     await tester.pumpWidget(const MobileSampleApp(skipIntro: true));

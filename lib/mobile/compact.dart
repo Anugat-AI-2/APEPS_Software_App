@@ -28,10 +28,11 @@ class CompactPage extends StatelessWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
       child: Stack(children: [
-        SingleChildScrollView(
+        // The page stops below the phone's own clock and battery.
+        Positioned.fill(top: pad.top, child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(
-            16, pad.top + 10, 16, pad.bottom + (footer == null ? 12 : 84)),
+            16, 10, 16, pad.bottom + (footer == null ? 12 : 84)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             if (ModalRoute.of(context)?.isFirst ?? true)
@@ -49,7 +50,7 @@ class CompactPage extends StatelessWidget {
           const SizedBox(height: 14),
           ...children,
         ]),
-        ),
+        )),
         if (footer != null)
           Positioned(left: 16, right: 16, bottom: pad.bottom + 6, child: footer!),
       ]),

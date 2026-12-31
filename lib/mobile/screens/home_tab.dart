@@ -58,8 +58,9 @@ class HomeTab extends StatelessWidget {
       value: SystemUiOverlayStyle.dark,
       child: ColoredBox(
         color: AppColors.canvas,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(16, pad.top + 10, 16, pad.bottom + 12),
+        // The page stops below the phone's own clock and battery.
+        child: Padding(padding: EdgeInsets.only(top: pad.top), child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(16, 10, 16, pad.bottom + 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const ViewAsStrip(),
             Row(children: [
@@ -117,7 +118,7 @@ class HomeTab extends StatelessWidget {
               const _GuideRow(),
             ],
           ]),
-        ),
+        )),
       ),
     );
   }
