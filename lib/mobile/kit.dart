@@ -203,7 +203,7 @@ class FactCard extends StatelessWidget {
       ]);
 }
 
-/// Facts two to a line, each with its name in small capitals above it.
+/// Facts two to a line, each with its name above it.
 class FactGrid extends StatelessWidget {
   const FactGrid(this.facts, {super.key});
   final List<(String, String)> facts;

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
@@ -50,19 +51,19 @@ class CustomerPage extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 12),
-            AppCard(
+            BlobCard(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 StepTrack(lead.step),
                 const SizedBox(height: 12),
-                const Overline('What happens next'),
-                Text(lead.next, style: AppText.title),
+                const Overline('What happens next', color: Colors.white),
+                Text(lead.next, style: AppText.section.copyWith(color: Colors.white)),
                 if (mine && lead.need != LeadNeed.nothing) ...[
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.black,
-                        foregroundColor: Colors.white),
+                        backgroundColor: AppColors.marigold,
+                        foregroundColor: AppColors.ink),
                     onPressed: () => lead.need.run(context, lead),
                     icon: Icon(lead.need.icon, size: 20),
                     label: Text(lead.need.label)),

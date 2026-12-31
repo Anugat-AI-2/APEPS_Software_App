@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../jobs.dart';
@@ -28,8 +29,7 @@ class TasksTab extends StatelessWidget {
       footer: PrimaryButton('New task',
           icon: Icons.add_rounded, onPressed: () => open(context, const AddTaskPage())),
       children: [
-        Container(
-          decoration: heroCard(),
+        BlobCard(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(
@@ -47,7 +47,7 @@ class TasksTab extends StatelessWidget {
                 left == 0
                     ? 'New tasks will show up here.'
                     : 'Tap a circle when the work is done.',
-                style: AppText.meta.copyWith(color: Colors.white70)),
+                style: AppText.meta.copyWith(color: Colors.white)),
           ]),
         ),
         for (final g in TaskGroup.values)

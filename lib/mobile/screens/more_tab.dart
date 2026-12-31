@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../kit.dart';
 import '../lead_widgets.dart';
@@ -31,9 +32,12 @@ class MoreTab extends StatelessWidget {
           ]),
           const SizedBox(height: 10),
         ],
-        _group(context, [
-          for (final p in role.moreOwn)
-            if (p.needs.isEmpty || p.needs.any(model.may)) p,
+        BlobTiles([
+          for (final (i, p) in role.moreOwn
+              .where((p) => p.needs.isEmpty || p.needs.any(model.may))
+              .indexed)
+            BlobTile(p.icon, p.label, p.about,
+                tone: i, onTap: () => openPage(context, p)),
         ]),
         const GroupTitle('For everyone'),
         _group(context, AppRole.moreEveryone),

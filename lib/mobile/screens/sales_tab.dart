@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../kit.dart';
@@ -122,20 +123,19 @@ class _Pipeline extends StatelessWidget {
   const _Pipeline(this.leads);
   final List<Lead> leads;
   static const _colors = {
-    LeadStep.intro: AppColors.amber,
+    LeadStep.intro: AppColors.marigold,
     LeadStep.price: AppColors.sky,
-    LeadStep.finance: Color(0xFF34D399),
+    LeadStep.finance: Color(0xFF7EDCB0),
   };
   @override
   Widget build(BuildContext context) {
     int lakh(LeadStep s) =>
         leads.where((l) => l.step == s).fold(0, (sum, l) => sum + l.lakh);
     final total = leads.fold(0, (sum, l) => sum + l.lakh);
-    return Container(
-      decoration: heroCard(),
+    return BlobCard(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Overline('Total value', color: Colors.white70),
+        const Overline('Total value', color: Colors.white),
         Text(_money(total), style: AppText.display.copyWith(color: Colors.white)),
         const SizedBox(height: 10),
         Row(children: [
@@ -159,7 +159,7 @@ class _Pipeline extends StatelessWidget {
                   Row(children: [
                     Icon(Icons.circle, size: 9, color: e.value),
                     const SizedBox(width: 5),
-                    Text(e.key.label, style: AppText.meta.copyWith(color: Colors.white70)),
+                    Text(e.key.label, style: AppText.meta.copyWith(color: Colors.white)),
                   ]),
                   Text(_money(lakh(e.key)), style: AppText.row.copyWith(color: Colors.white)),
                 ]),

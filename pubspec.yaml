@@ -92,9 +92,12 @@ flutter:
     - assets/mobile/avatars/
 
   fonts:
-    - family: Inter
+    - family: Figtree
       fonts:
-        - asset: assets/fonts/Inter.ttf
+        - asset: assets/fonts/Figtree.ttf
+    - family: Gabarito
+      fonts:
+        - asset: assets/fonts/Gabarito.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

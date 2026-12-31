@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'blobs.dart';
 import 'components.dart';
 import 'sample_data.dart';
 import 'theme.dart';
@@ -41,7 +42,12 @@ class CompactPage extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, style: AppText.pageTitle),
-                Text(subtitle, style: AppText.meta),
+                const SizedBox(height: 3),
+                Row(children: [
+                  const Swash(),
+                  const SizedBox(width: 9),
+                  Flexible(child: Text(subtitle, style: AppText.meta)),
+                ]),
               ]),
             ),
             HelpPill(onPressed: onHelp),
@@ -67,11 +73,10 @@ class HelpPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton.icon(
         style: TextButton.styleFrom(
-          backgroundColor: Colors.white,
-          side: const BorderSide(color: AppColors.line),
+          backgroundColor: AppColors.wash,
           shape: const StadiumBorder(),
           minimumSize: const Size(48, 36),
-          textStyle: AppText.button.copyWith(fontSize: 12.5),
+          textStyle: AppText.button.copyWith(fontSize: 13),
           padding: const EdgeInsets.symmetric(horizontal: 12)),
         onPressed: onPressed,
         icon: const Icon(Icons.help_outline_rounded, size: 17),
@@ -101,10 +106,9 @@ class RoundAction extends StatelessWidget {
                   height: 44,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: main ? AppColors.black : Colors.white,
-                    border: Border.all(color: main ? AppColors.black : AppColors.line)),
+                    color: main ? AppColors.marigold : AppColors.wash),
                   child: Icon(icon,
-                      size: 20, color: main ? Colors.white : AppColors.ink)),
+                      size: 20, color: AppColors.ink)),
                 const SizedBox(height: 6),
                 FittedBox(
                   fit: BoxFit.scaleDown,
@@ -209,8 +213,8 @@ class SmallButton extends StatelessWidget {
           minimumSize: const Size(54, 32),
           padding: const EdgeInsets.symmetric(horizontal: 13),
           tapTargetSize: MaterialTapTargetSize.padded,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          textStyle: AppText.button.copyWith(fontSize: 12)),
+          shape: const StadiumBorder(),
+          textStyle: AppText.button.copyWith(fontSize: 13)),
         onPressed: onPressed,
         child: Text(label));
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'blobs.dart';
 import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
@@ -174,80 +175,66 @@ class StatRow extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final (i, s) in stats.skip(1).indexed) ...[
                 if (i > 0) const SizedBox(height: 10),
-                Expanded(child: _tile(context, s)),
+                Expanded(child: _tile(context, s, i == 0 ? 1 : 3)),
               ],
             ]),
           ),
         ]),
       );
 
-  /// The number that matters most, on the dark card.
-  Widget _hero(BuildContext context, Stat s) => DecoratedBox(
-        decoration: heroCard(reached: s.after.contains('/') && s.part >= 1),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(22),
-            onTap: () => openPage(context, s.page),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(child: Overline(s.name, color: Colors.white70)),
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                        color: Colors.white12, shape: BoxShape.circle),
-                    child: Icon(s.page.icon, size: 15, color: Colors.white)),
-                ]),
-                const Spacer(),
-                _fit(Text.rich(TextSpan(
-                    text: s.value,
-                    style: AppText.display.copyWith(color: Colors.white, fontSize: 32),
-                    children: [
-                      TextSpan(
-                          text: _after(s),
-                          style: AppText.title.copyWith(color: Colors.white70)),
-                    ]))),
-                const SizedBox(height: 2),
-                Text(s.note,
-                    style: AppText.meta.copyWith(
-                        color: Colors.white70, fontWeight: FontWeight.w600)),
-                if (_hasGoal(s)) ...[
-                  const SizedBox(height: 10),
-                  _line(s, Colors.white, Colors.white24),
-                ],
-              ]),
-            ),
-          ),
-        ),
+  /// The number that matters most, in the colour of the role.
+  Widget _hero(BuildContext context, Stat s) => BlobCard(
+        onTap: () => openPage(context, s.page),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Overline(s.name, color: Colors.white)),
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+              child: Icon(s.page.icon, size: 16, color: AppColors.ink)),
+          ]),
+          const Spacer(),
+          _fit(Text.rich(TextSpan(
+              text: s.value,
+              style: AppText.display.copyWith(color: Colors.white, fontSize: 36),
+              children: [
+                TextSpan(
+                    text: _after(s), style: AppText.title.copyWith(color: Colors.white)),
+              ]))),
+          Text(s.note, style: AppText.meta.copyWith(color: Colors.white)),
+          if (_hasGoal(s)) ...[
+            const SizedBox(height: 9),
+            _line(s, AppColors.marigold, Colors.white30),
+          ],
+        ]),
       );
 
-  Widget _tile(BuildContext context, Stat s) => AppCard(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
-        onTap: () => openPage(context, s.page),
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Overline(s.name),
-              _fit(Text.rich(TextSpan(
-                  text: s.value,
-                  style: AppText.pageTitle.copyWith(
-                      fontSize: 20, fontWeight: FontWeight.w900),
-                  children: [
-                    TextSpan(text: _after(s), style: AppText.meta.copyWith(letterSpacing: 0)),
-                    TextSpan(
-                        text: '  ${s.note}',
-                        style: AppText.meta.copyWith(
-                            letterSpacing: 0, color: s.warn ? AppColors.red : null)),
-                  ]))),
-              if (_hasGoal(s)) ...[
-                const SizedBox(height: 6),
-                _line(s, s.color, AppColors.wash),
-              ],
-            ]),
-      );
+  Widget _tile(BuildContext context, Stat s, int tone) {
+    final ink = BlobCard.ink(tone);
+    return BlobCard(
+      tone: tone,
+      padding: const EdgeInsets.fromLTRB(14, 9, 14, 11),
+      onTap: () => openPage(context, s.page),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Overline(s.name, color: ink),
+            _fit(Text.rich(TextSpan(
+                text: s.value,
+                style: AppText.pageTitle.copyWith(fontSize: 23, color: ink),
+                children: [
+                  TextSpan(
+                      text: '${_after(s)}  ${s.note}',
+                      style: AppText.meta.copyWith(letterSpacing: 0, color: ink)),
+                ]))),
+            if (_hasGoal(s)) ...[
+              const SizedBox(height: 5),
+              _line(s, ink, ink.withValues(alpha: .18)),
+            ],
+          ]),
+    );
+  }
 
   static String _after(Stat s) =>
       s.after.isEmpty || s.after.startsWith(' ') ? s.after : ' ${s.after}';
@@ -470,7 +457,7 @@ class ViewAsStrip extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 10),
         child: Material(
           color: AppColors.amberSoft,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => showViewAs(context),

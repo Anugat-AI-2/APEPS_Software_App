@@ -92,7 +92,7 @@ extension LeadNeedAction on LeadNeed {
   }
 }
 
-/// The four selling stages: how far this customer has come.
+/// The four selling stages: how far this customer has come. For a dark card.
 class StepTrack extends StatelessWidget {
   const StepTrack(this.step, {super.key});
   final LeadStep step;
@@ -109,12 +109,12 @@ class StepTrack extends StatelessWidget {
     final done = s.index < step.index, now = s == step;
     Widget line(bool show, bool filled) => Expanded(
         child: Container(
-            height: 4,
+            height: 3,
             color: !show
                 ? Colors.transparent
                 : filled
-                    ? AppColors.black
-                    : AppColors.line));
+                    ? AppColors.marigold
+                    : Colors.white30));
     return Column(children: [
       Row(children: [
         line(s.index > 0, done || now),
@@ -124,15 +124,15 @@ class StepTrack extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: done
-                ? AppColors.black
+                ? AppColors.marigold
                 : now
-                    ? AppColors.amber
-                    : Colors.white,
+                    ? Colors.white
+                    : Colors.transparent,
             border: done || now
                 ? null
-                : Border.all(color: const Color(0xFFCBD3DE), width: 2)),
+                : Border.all(color: Colors.white54, width: 2)),
           child: done
-              ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+              ? const Icon(Icons.check_rounded, size: 16, color: AppColors.ink)
               : now
                   ? const Icon(Icons.circle, size: 9, color: AppColors.ink)
                   : null),
@@ -143,7 +143,7 @@ class StepTrack extends StatelessWidget {
         fit: BoxFit.scaleDown,
         child: Text(s.label,
             style: AppText.meta.copyWith(
-                color: now ? AppColors.ink : AppColors.inkMuted,
+                color: Colors.white,
                 fontWeight: now ? FontWeight.w700 : FontWeight.w500))),
     ]);
   }
@@ -236,11 +236,8 @@ class ChoicePill extends StatelessWidget {
         button: true,
         selected: selected,
         child: Material(
-          color: selected ? AppColors.black : Colors.white,
-          shape: StadiumBorder(
-              side: BorderSide(
-                  color: selected ? AppColors.black : AppColors.line,
-                  width: 1)),
+          color: selected ? AppColors.black : AppColors.wash,
+          shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
@@ -254,7 +251,7 @@ class ChoicePill extends StatelessWidget {
                   heightFactor: 1,
                   child: Text(label,
                       style: AppText.button.copyWith(
-                          fontSize: 12.5,
+                          fontSize: 13.5,
                           color: selected ? Colors.white : AppColors.ink)),
                 ),
               ),

@@ -77,8 +77,8 @@ class HomeTab extends StatelessWidget {
             ]),
             const SizedBox(height: 12),
             Text('${greetingFor(now)}, ${model.person.split(' ').first}',
-                style: AppText.pageTitle.copyWith(fontSize: 25)),
-            Text(_say(model), style: AppText.meta.copyWith(fontSize: 13)),
+                style: AppText.pageTitle.copyWith(fontSize: 28)),
+            Text(_say(model), style: AppText.meta.copyWith(fontSize: 14)),
             const SizedBox(height: 12),
             if (role == AppRole.admin) const AdminHome() else StatRow(model.stats),
             if (role.isMarked) ...[

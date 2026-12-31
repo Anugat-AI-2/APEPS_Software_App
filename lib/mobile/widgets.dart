@@ -56,7 +56,7 @@ extension ToneColors on Tone {
       };
   Color get fg => switch (this) {
         Tone.amber => AppColors.amberText,
-        Tone.blue => const Color(0xFF1D4ED8),
+        Tone.blue => const Color(0xFF2745B8),
         Tone.green => AppColors.green,
         Tone.red => AppColors.red,
         Tone.grey => AppColors.ink,
@@ -217,12 +217,12 @@ void showNote(BuildContext context, String text,
     ));
 }
 
-/// Tiny capitals over a number or a group.
+/// The small name over a number or a fact.
 class Overline extends StatelessWidget {
   const Overline(this.text, {super.key, this.color});
   final String text;
   final Color? color;
   @override
-  Widget build(BuildContext context) => Text(text.toUpperCase(),
-      semanticsLabel: text, style: AppText.over.copyWith(color: color));
+  Widget build(BuildContext context) => Text(text,
+      style: AppText.over.copyWith(color: color));
 }

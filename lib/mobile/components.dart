@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'blobs.dart';
 import 'theme.dart';
 
 /// The main button on a screen or card.
@@ -13,13 +14,13 @@ class PrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: amber ? AppColors.amber : AppColors.black,
+          backgroundColor: amber ? AppColors.marigold : AppColors.black,
           foregroundColor: amber ? AppColors.ink : Colors.white,
-          disabledBackgroundColor: const Color(0xFFE3E8EF),
+          disabledBackgroundColor: const Color(0xFFE9E3D7),
           disabledForegroundColor: AppColors.inkSoft,
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+          shape: const StadiumBorder()),
         onPressed: onPressed,
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (icon != null) ...[Icon(icon, size: 19), const SizedBox(width: 8)],
@@ -34,11 +35,11 @@ class Monogram extends StatelessWidget {
   final String name;
   final double size;
   static const _pairs = [
-    (Color(0xFFE4EDFF), Color(0xFF1D4ED8)),
-    (Color(0xFFDFF5EC), Color(0xFF0B6B4B)),
-    (Color(0xFFFFEBDD), Color(0xFFA8400B)),
-    (Color(0xFFECE8FF), Color(0xFF5135C0)),
-    (Color(0xFFFFE4EC), Color(0xFFA62450)),
+    (Color(0xFFE0E6FF), Color(0xFF2B43D6)),
+    (Color(0xFFD9F0E4), Color(0xFF0C6B4E)),
+    (Color(0xFFFDE2D7), Color(0xFFA53615)),
+    (Color(0xFFECE1FB), Color(0xFF5A2F8F)),
+    (Color(0xFFFBE7C8), Color(0xFF7D1D38)),
   ];
   @override
   Widget build(BuildContext context) {
@@ -94,13 +95,13 @@ class FloatingBar extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 7, 8, 0),
             child: Row(children: [
-              for (final (i, item) in items.indexed) Expanded(child: _tab(i, item)),
+              for (final (i, item) in items.indexed) Expanded(child: _tab(i, item, Hue.of(context))),
             ]),
           ),
         ),
       );
 
-  Widget _tab(int i, NavItem item) {
+  Widget _tab(int i, NavItem item, Hue hue) {
     final on = i == index;
     return Semantics(
       button: true,
@@ -121,10 +122,10 @@ class FloatingBar extends StatelessWidget {
                 width: 52,
                 height: 28,
                 decoration: BoxDecoration(
-                    color: on ? AppColors.black : const Color(0x000A0A0B),
+                    color: on ? hue.soft : hue.soft.withValues(alpha: 0),
                     borderRadius: BorderRadius.circular(14)),
                 child: Icon(on ? item.icon : item.line ?? item.icon,
-                    size: 20, color: on ? Colors.white : AppColors.inkMuted)),
+                    size: 20, color: on ? hue.main : AppColors.inkMuted)),
             ),
             const SizedBox(height: 3),
             Flexible(
@@ -132,7 +133,7 @@ class FloatingBar extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 child: Text(item.label,
                     style: AppText.meta.copyWith(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: on ? AppColors.ink : AppColors.inkMuted,
                         height: 1.2,
                         fontWeight: on ? FontWeight.w800 : FontWeight.w600))),

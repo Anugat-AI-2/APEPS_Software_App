@@ -73,7 +73,7 @@ class Segments extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-            color: AppColors.wash, borderRadius: BorderRadius.circular(12)),
+            color: AppColors.wash, borderRadius: BorderRadius.circular(99)),
         child: Row(children: [
           for (final (i, (name, count)) in items.indexed)
             Expanded(
@@ -82,7 +82,7 @@ class Segments extends StatelessWidget {
                 selected: i == index,
                 child: Material(
                   color: i == index ? AppColors.black : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(99),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => onTap(i),
@@ -94,7 +94,7 @@ class Segments extends StatelessWidget {
                           fit: BoxFit.scaleDown,
                           child: Text(count == 0 ? name : '$name  $count',
                               style: AppText.meta.copyWith(
-                                  fontSize: 13,
+                                  fontSize: 14,
                                   fontWeight: i == index ? FontWeight.w800 : FontWeight.w600,
                                   color: i == index
                                       ? Colors.white
