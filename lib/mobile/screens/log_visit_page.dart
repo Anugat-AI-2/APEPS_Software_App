@@ -37,15 +37,12 @@ class _LogVisitPageState extends State<LogVisitPage> {
     ('Warm', 'Interested, not ready'),
     ('Cold', 'Not now'),
   ];
-  static const _machines = [
-    'Self-loading mixer', 'Excavator', 'Drill rig', 'Crusher plant'];
   static const _nextVisits = [
     ('Not planned', null), ('In 3 days', 3), ('In 1 week', 7), ('In 2 weeks', 14)];
   late final _met = TextEditingController(text: widget.lead.contact);
-  late final _wanted = {
-    for (final m in _machines)
-      if (widget.lead.machine.toLowerCase().contains(m.toLowerCase())) m
-  };
+  late final _wanted = {for (final l in widget.lead.wants) l.model};
+  VisitPhoto? _photoTaken;
+  bool _sending = false;
   int? _interest;
   int _nextVisit = 0;
 
@@ -64,7 +61,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
         if (_note.text.trim().isNotEmpty) ('Note', _note.text.trim()),
       ];
 
-  Lead get lead => widget.lead;
+  Lead get lead => SampleScope.of(context).leadNow(widget.lead);
 
   @override
   void dispose() {
@@ -73,9 +70,18 @@ class _LogVisitPageState extends State<LogVisitPage> {
     super.dispose();
   }
 
-  void _takePhoto() {
-    final now = nowInIndia();
-    setState(() => _photoTime = clock(now.hour, now.minute));
+  Future<void> _takePhoto() async {
+    try {
+      final photo = await SampleScope.of(context).takePhoto();
+      if (photo == null || !mounted) return;
+      final now = nowInIndia();
+      setState(() {
+        _photoTaken = photo;
+        _photoTime = clock(now.hour, now.minute);
+      });
+    } on String catch (why) {
+      if (mounted) showNote(context, why);
+    }
   }
 
   Future<void> _back() async {
@@ -104,10 +110,26 @@ class _LogVisitPageState extends State<LogVisitPage> {
     Navigator.of(context).pop();
   }
 
-  void _send() {
-    SampleScope.of(context).visitLogged(lead,
-        wantsQuotation: _answer == 0, report: _report);
-    setState(() => _step = _Step.sent);
+  Future<void> _send() async {
+    if (_sending) return;
+    _sending = true;
+    final next = _nextVisits[_nextVisit].$2;
+    final ok = await saved(
+        context,
+        SampleScope.of(context).visitLogged(
+            lead,
+            VisitReport(
+                photo: _photoTaken!,
+                met: _met.text.trim(),
+                result: _answers[_answer!].$2,
+                interest: _interests[_interest!].$1.toLowerCase(),
+                machines: _wanted,
+                note: _note.text.trim(),
+                nextVisit: next == null ? null : SampleModel.inDays(next)),
+            wantsQuotation: _answer == 0,
+            report: _report));
+    _sending = false;
+    if (ok && mounted) setState(() => _step = _Step.sent);
   }
 
   @override
@@ -204,7 +226,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
                 icon: Icons.send_rounded, onPressed: _send),
           ],
         _Step.sent => [
-            if (lead.need == LeadNeed.askQuotation) ...[
+            if (_answer == 0 && lead.need == LeadNeed.askQuotation) ...[
               PrimaryButton('Ask for the quotation',
                   icon: Icons.request_quote_outlined,
                   amber: true,
@@ -263,7 +285,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
           ),
         )
       else
-        const SitePhoto(height: 280),
+        TakenPhoto(_photoTaken!, height: 280),
       const SizedBox(height: 14),
       Row(children: [
         const Icon(Icons.place_outlined, size: 20, color: AppColors.inkMuted),
@@ -350,7 +372,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
           style: AppText.body.copyWith(color: AppColors.ink)),
       title('Machines they want'),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final m in _machines)
+        for (final m in SampleScope.of(context).machineNames)
           ChoicePill(m,
               selected: _wanted.contains(m),
               onTap: () => setState(
@@ -372,7 +394,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
         AppCard(
           padding: const EdgeInsets.all(12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const SitePhoto(height: 170),
+            TakenPhoto(_photoTaken!, height: 170),
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),

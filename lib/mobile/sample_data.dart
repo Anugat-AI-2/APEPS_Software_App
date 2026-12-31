@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import 'dates.dart';
@@ -45,6 +47,17 @@ class Lead {
   final LeadStep step;
   LeadNeed need;
 
+  /// What a new quotation starts with.
+  List<QuoteLine> get wants {
+    final count = int.parse(machine.split(' ').first);
+    final model = machinePrices.keys
+        .firstWhere((m) => machine.toLowerCase().contains(m.toLowerCase()));
+    return [QuoteLine(model, count, lakh * 100000 ~/ count)];
+  }
+
+  /// Null uses the made-up number.
+  String? get gstin => null;
+
   /// What happens next, in one plain sentence.
   String next;
   String? visitTime;
@@ -77,7 +90,8 @@ class WorkChoice {
 /// Something waiting for a decision: a visit to check, a payment to confirm.
 class WorkItem {
   WorkItem(this.page, this.kind, this.title, this.text, this.button, this.choices,
-      {this.facts = const [], this.icon, this.late = false, this.job, this.onDone});
+      {this.facts = const [], this.icon, this.late = false, this.job, this.onDone,
+      this.send, this.whyNot = const []});
   final AppPage page;
   final String kind, title, text, button;
 
@@ -94,7 +108,35 @@ class WorkItem {
 
   /// Runs with true for the usual answer, else with the reason.
   final void Function(bool yes, String reason)? onDone;
+
+  /// Saves it on the server. Only used with a server.
+  final Future<void> Function(bool yes, String reason)? send;
+
+  /// When not empty, a no needs one of these reasons.
+  final List<String> whyNot;
   String? result;
+}
+
+/// The photo of a visit and where it was taken. No bytes shows the drawing.
+class VisitPhoto {
+  const VisitPhoto({this.bytes, this.latitude = 0, this.longitude = 0, this.accuracy = 0});
+  final Uint8List? bytes;
+  final double latitude, longitude, accuracy;
+}
+
+class VisitReport {
+  const VisitReport({required this.photo, required this.met, required this.result,
+      required this.interest, required this.machines, required this.note, this.nextVisit});
+  final VisitPhoto photo;
+  final String met, result, interest, note;
+  final Set<String> machines;
+  final DateTime? nextVisit;
+}
+
+class PdfFile {
+  const PdfFile(this.name, [this.bytes]);
+  final String name;
+  final Uint8List? bytes;
 }
 
 /// One number on Home.
@@ -129,17 +171,50 @@ class DayEvent {
   DayEvent(this.day, this.minutes, this.title, this.detail, {this.lead});
   final DateTime day;
 
-  /// Minutes after midnight, so a day can be put in order.
+  /// Minutes after midnight, so a day can be put in order. -1 is any time.
   final int minutes;
   final String title, detail;
   final Lead? lead;
   bool done = false;
 
-  String get time => clock(minutes ~/ 60, minutes % 60);
+  /// What became of a visit that was made.
+  String outcome = 'Sent to your GM';
+
+  String get time => minutes < 0 ? 'any time' : clock(minutes ~/ 60, minutes % 60);
 }
 
+/// Everything the pages read and do, with made-up data. `LiveModel` does the
+/// same with a server. What people do returns null when it is saved, else what
+/// to tell them.
 class SampleModel extends ChangeNotifier {
-  static const leaveLeft = 8;
+  bool get isLive => false;
+
+  /// Null when it is not known.
+  double? get leaveLeft => 8;
+  String get person => role.person;
+  String get place => role.place;
+  List<Staff> get team => staff;
+  Map<String, int> get prices => machinePrices;
+  List<Period> get numbers => periods;
+  List<String> get machineNames => prices.keys.toList();
+
+  /// Nothing can be shown before the first load.
+  bool get ready => true;
+  bool get busy => false;
+  String? get problem => null;
+  Future<void> refresh() async {}
+
+  Future<VisitPhoto?> takePhoto() async => const VisitPhoto();
+  Future<PdfFile?> choosePdf(String customer) async =>
+      PdfFile('${customer.split(' ').first}-quotation.pdf');
+
+  /// Where the photo of a visit can be seen. Null shows the drawing.
+  Future<String?> photoOf(VisitProof proof) async => null;
+  Future<String?> openPaper(JoiningPapers of, String paper) async =>
+      'In the finished app this opens the $paper.';
+
+  /// The same lead after the list was loaded again.
+  Lead leadNow(Lead l) => l;
 
   /// Whose app this is. Changed with "View as".
   AppRole role = AppRole.salesManager;
@@ -160,9 +235,7 @@ class SampleModel extends ChangeNotifier {
   /// Visits count once the GM and HR have approved them.
   int visitsCounted = 14;
   int visitsWaiting = 0;
-  final int visitsTarget = 20;
-  final int machinesSold = 3;
-  final int machinesTarget = 5;
+  int visitsTarget = 20, machinesSold = 3, machinesTarget = 5;
 
   final List<Lead> leads = [
     Lead(
@@ -190,7 +263,7 @@ class SampleModel extends ChangeNotifier {
       customer: 'Arpa Aggregates', contact: 'Deepa Rao',
       place: 'Bilaspur', machine: '1 crusher plant',
       value: '₹2.40 Cr', lakh: 240, step: LeadStep.finance, need: LeadNeed.nothing,
-      next: 'Waiting for Finance to confirm the payment'),
+      next: 'Waiting for the GM to check the bank\'s order'),
   ];
 
   List<TaskItem> get tasks => _tasks[role]!;
@@ -246,37 +319,41 @@ class SampleModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void askLeave(String kind, String from, String days) {
+  Future<String?> askLeave(String kind, DateTime first, int count, String why) async {
     final who = role;
+    final from = shortDate(first), days = count == 1 ? '1 day' : '$count days';
     leaveAsked[who] = '$kind from $from, waiting for your manager';
     // The GM decides for the sales team. Others go to their own manager.
     if (who == AppRole.salesManager || who == AppRole.coordinator) {
       _work[AppRole.gmSales]!.add(WorkItem(
           AppPage.approvals, 'Leave', who.person, '$kind, $days from $from',
           'Open', _yesNo,
-          facts: [('Role', who.label), ('Leave', kind), ('From', from), ('For', days)],
+          facts: [('Role', who.label), ('Leave', kind), ('From', from), ('For', days),
+            ('Why', why)],
           onDone: (yes, _) => leaveAsked[who] = yes
               ? '$kind from $from, now with HR'
               : '$kind from $from was not approved'));
     }
     notifyListeners();
+    return null;
   }
 
+  List<WorkItem> get allWork => _work[role]!;
   List<WorkItem> workOn(AppPage page) =>
-      _work[role]!.where((w) => w.page == page).toList();
+      allWork.where((w) => w.page == page).toList();
   List<WorkItem> get openWork => [
         if (role == AppRole.hr && waitingOn(AppPage.attendance) > 0)
           WorkItem(AppPage.attendance, '', 'Mark attendance',
               '${waitingOn(AppPage.attendance)} people are not marked yet', 'Mark', const [],
               icon: Icons.how_to_reg_rounded, job: const GoTo(AppPage.attendance)),
-        ..._work[role]!.where((w) => w.result == null),
+        ...allWork.where((w) => w.result == null),
       ];
 
   /// The number on a menu button.
   int waitingOn(AppPage page) => page == AppPage.attendance
       ? isDayOff(today)
           ? 0
-          : staff.where((s) => markOn(0, s.name) == null).length
+          : team.where((s) => markOn(0, s.key) == null).length
       : workOn(page).where((w) => w.result == null).length;
 
   /// What fits on Home: a few of each kind of page, so none hides another.
@@ -288,10 +365,13 @@ class SampleModel extends ChangeNotifier {
     ];
   }
 
-  void decide(WorkItem item, bool yes, String result, [String reason = '']) {
+  Future<String?> decide(WorkItem item, bool yes, String result,
+      [String reason = '']) async {
     item.result = result;
+    if (item.job case final Deal d when yes) d.received += d.arrived;
     item.onDone?.call(yes, reason);
     notifyListeners();
+    return null;
   }
 
   // ---- Attendance ----
@@ -301,14 +381,18 @@ class SampleModel extends ChangeNotifier {
   /// What HR saved, by how many days ago. Earlier days are already done.
   final Map<int, Map<String, DayMark>> _marks = {0: {...markedEarly}};
 
+  /// Loads the marks of an earlier day, if they are not here yet.
+  Future<String?> openDay(int daysAgo) async => null;
+
   DayMark? markOn(int daysAgo, String person) {
     final saved = _marks[daysAgo]?[person];
     return saved ?? (daysAgo == 0 ? null : DayMark.present);
   }
 
-  void saveMarks(int daysAgo, Map<String, DayMark> marks) {
+  Future<String?> saveMarks(int daysAgo, Map<String, DayMark> marks) async {
     (_marks[daysAgo] ??= {}).addAll(marks);
     notifyListeners();
+    return null;
   }
 
   // ---- Quotations ----
@@ -330,27 +414,29 @@ class SampleModel extends ChangeNotifier {
         lines: [QuoteLine('Drill rig', 1, 13200000)]),
   ];
 
-  Quote? quoteOf(Lead l) => quotes.where((q) => q.customer == l.customer).firstOrNull;
+  Quote? quoteOf(Lead l) =>
+      quotes.where((q) => q.customer == l.customer).firstOrNull;
 
   WorkItem _quoteItem(Quote q) => WorkItem(AppPage.quotations, 'To prepare', q.customer,
       '${q.machines}, asked ${q.asked}', 'Prepare', const [], late: q.late, job: q);
   WorkItem itemFor(Quote q) =>
       _work[AppRole.coordinator]!.firstWhere((w) => w.job == q);
 
-  void quotationReady(WorkItem item, Quote q) {
+  Future<String?> quotationReady(WorkItem item, Quote q, PdfFile pdf) {
     q.status = QuoteStatus.ready;
     leads.where((l) => l.customer == q.customer).firstOrNull
       ?..need = LeadNeed.shareQuotation
       ..next = 'Quotation is ready to share';
-    decide(item, true, 'Ready to share');
+    return decide(item, true, 'Ready to share');
   }
 
-  void toggleTask(TaskItem t) {
+  Future<String?> toggleTask(TaskItem t) async {
     t.done = !t.done;
     notifyListeners();
+    return null;
   }
 
-  void bookVisit(Lead l, DateTime day, int minutes) {
+  Future<String?> bookVisit(Lead l, DateTime day, int minutes) async {
     final event =
         DayEvent(day, minutes, 'Visit ${l.customer}', l.place, lead: l);
     events.add(event);
@@ -359,10 +445,12 @@ class SampleModel extends ChangeNotifier {
       ..visitTime = event.time
       ..next = 'Visit booked for ${shortDate(day)} at ${event.time}';
     notifyListeners();
+    return null;
   }
 
-  void visitLogged(Lead l,
-      {required bool wantsQuotation, required List<(String, String)> report}) {
+  Future<String?> visitLogged(Lead l, VisitReport details,
+      {required bool wantsQuotation,
+      required List<(String, String)> report}) async {
     visitsWaiting++;
     String fact(String name) => report.firstWhere((f) => f.$1 == name).$2;
     final proof = VisitProof(
@@ -402,10 +490,11 @@ class SampleModel extends ChangeNotifier {
           }
         }));
     notifyListeners();
+    return null;
   }
 
   /// The Sales Manager asks; it lands on the Coordinator's desk.
-  void quotationAsked(Lead l, Quote q) {
+  Future<String?> quotationAsked(Lead l, Quote q) async {
     l
       ..need = LeadNeed.nothing
       ..next = 'Quotation is being prepared';
@@ -416,14 +505,16 @@ class SampleModel extends ChangeNotifier {
       ..removeWhere((w) => w.title == q.customer)
       ..insert(0, _quoteItem(q));
     notifyListeners();
+    return null;
   }
 
-  void quotationShared(Lead l) {
+  Future<String?> quotationShared(Lead l) async {
     quoteOf(l)?.status = QuoteStatus.shared;
     l
       ..need = LeadNeed.nothing
       ..next = 'Quotation shared. Call in 2 days to follow up';
     notifyListeners();
+    return null;
   }
 
   void finishGuide(String id) {
@@ -453,11 +544,15 @@ class SampleModel extends ChangeNotifier {
         step: DealStep.due, dueText: 'They promised it for ${shortDate(inDays(2))}'),
   ];
 
+  /// Paid by a bank: the GM checks the bank's order, and Finance only follows.
+  List<Deal> get withBank =>
+      deals.where((d) => d.step == DealStep.bank && d.left > 0).toList();
+
   WorkItem _dealItem(int i, Deal d) => WorkItem(
       AppPage.payments, '', d.customer,
       switch (d.step) {
         DealStep.advance => 'Confirm the ${shortRupees(d.expected)} advance',
-        DealStep.bank => '${shortRupees(d.left)}, paid by the bank',
+        DealStep.bank => '',
         DealStep.sign => 'Check it is ready to sign',
         DealStep.due when i == 0 => '${shortRupees(d.left)}, 4 days late',
         DealStep.due => '${shortRupees(d.left)}, due ${shortDate(inDays(2))}',
@@ -504,13 +599,24 @@ class SampleModel extends ChangeNotifier {
           '1 crusher plant, added by Farah Ali', 'Open', _yesNo,
           facts: [('Contact', 'Harish Tiwari'), ('Place', 'Kawardha'),
             ('Machine', '1 crusher plant'), ('Value', '₹2.10 Cr')]),
+      WorkItem(AppPage.approvals, 'Bank orders', 'Arpa Aggregates',
+          '₹2.40 Cr, added by Rajat Sharma', 'Open', _yesNo,
+          facts: [('Machine', '1 crusher plant'), ('Price', '₹2.40 Cr'),
+            ('Added by', 'Rajat Sharma')],
+          onDone: (yes, _) {
+            if (!yes) return;
+            final d = deals.firstWhere((d) => d.customer == 'Arpa Aggregates');
+            d.received = d.price;
+            leads.last.next = 'The GM approved the bank\'s order. Order won';
+          }),
       WorkItem(AppPage.approvals, 'Leave', 'Farah Ali',
           'Sick leave, 2 days', 'Open', _yesNo,
           facts: [('Role', 'Sales Manager'), ('From', shortDate(inDays(1))),
             ('For', '2 days'), ('Leave left', '6 days')]),
     ],
     AppRole.finance: [
-      for (final (i, d) in deals.indexed) _dealItem(i, d),
+      for (final (i, d) in deals.indexed)
+        if (d.step != DealStep.bank) _dealItem(i, d),
     ],
     AppRole.hr: [
       WorkItem(AppPage.approvals, 'Leave', 'Rohit Verma',
@@ -519,7 +625,7 @@ class SampleModel extends ChangeNotifier {
             ('For', '1 day'), ('Leave left', '5 days')]),
       WorkItem(AppPage.approvals, 'Joining papers', 'Anjali Rathore',
           '4 papers to check', 'Check', const [],
-          job: const JoiningPapers('Anjali Rathore', 'Service engineer, joins on Monday',
+          job: JoiningPapers('Anjali Rathore', 'Service engineer, joins on Monday',
               ['Photo', 'Marksheet', 'Aadhaar', 'PAN'])),
     ],
     AppRole.ceo: [
@@ -589,20 +695,33 @@ class SampleModel extends ChangeNotifier {
     ],
   };
 
+  Stat get taskStat {
+    final finished = tasks.length - openTasks;
+    return Stat('Tasks', '$finished', ' / ${tasks.length}',
+        share(finished, tasks.length), AppColors.amber,
+        lateTasks > 0 ? '$lateTasks late' : 'done',
+        AppPage.tasks, warn: lateTasks > 0);
+  }
+
+  Stat leftStat(String name, AppPage page) {
+    final all = workOn(page).length, open = waitingOn(page);
+    final late = openWork.where((w) => w.page == page && w.late).length;
+    return Stat(name, '$open', ' waiting', all == 0 ? 1 : (all - open) / all,
+        AppColors.blue,
+        open == 0 ? 'all clear' : late > 0 ? '$late late' : 'for you', page,
+        warn: late > 0);
+  }
+
+  Stat get markedStat {
+    final marked = team.length - waitingOn(AppPage.attendance);
+    return Stat('Marked', '$marked', ' / ${team.length}',
+        share(marked, team.length), AppColors.green, 'today', AppPage.attendance);
+  }
+
   /// The three numbers on Home.
   List<Stat> get stats {
     const blue = AppColors.blue, green = AppColors.green, amber = AppColors.amber;
-    final finished = tasks.length - openTasks;
-    final work = Stat('Tasks', '$finished', ' / ${tasks.length}',
-        finished / tasks.length, amber, lateTasks > 0 ? '$lateTasks late' : 'done',
-        AppPage.tasks, warn: lateTasks > 0);
-    Stat left(String name, AppPage page) {
-      final all = workOn(page).length, open = waitingOn(page);
-      final late = openWork.where((w) => w.page == page && w.late).length;
-      return Stat(name, '$open', ' waiting', all == 0 ? 1 : (all - open) / all, blue,
-          open == 0 ? 'all clear' : late > 0 ? '$late late' : 'for you', page,
-          warn: late > 0);
-    }
+    final work = taskStat;
     return switch (role) {
       AppRole.salesManager => [
           Stat('Visits', '$visitsCounted', ' / $visitsTarget',
@@ -614,30 +733,27 @@ class SampleModel extends ChangeNotifier {
           work,
         ],
       AppRole.coordinator => [
-          left('Quotations', AppPage.quotations),
+          leftStat('Quotations', AppPage.quotations),
           Stat('Shared', '${17 + quotes.where((q) => q.status == QuoteStatus.shared).length}',
               '', .72, green, 'this month', AppPage.quotations),
           work,
         ],
       AppRole.gmSales => [
-          left('Approvals', AppPage.approvals),
+          leftStat('Approvals', AppPage.approvals),
           const Stat('Sold', '11', ' / 18', 11 / 18, green, 'team, this month',
               AppPage.sales),
           const Stat('Visits', '52', ' / 80', 52 / 80, amber, 'team, this month',
               AppPage.sales),
         ],
       AppRole.finance => [
-          left('Payments', AppPage.payments),
+          leftStat('Payments', AppPage.payments),
           const Stat('Received', '₹4.6', ' Cr', .7, green, 'this month',
               AppPage.payments),
           work,
         ],
       AppRole.hr => [
-          Stat('Marked', '${staff.length - waitingOn(AppPage.attendance)}',
-              ' / ${staff.length}',
-              1 - waitingOn(AppPage.attendance) / staff.length, green, 'today',
-              AppPage.attendance),
-          left('Approvals', AppPage.approvals),
+          markedStat,
+          leftStat('Approvals', AppPage.approvals),
           work,
         ],
       AppRole.ceo => [
@@ -645,7 +761,7 @@ class SampleModel extends ChangeNotifier {
               AppPage.analytics),
           const Stat('Sold', '16', ' / 25', 16 / 25, blue, 'machines',
               AppPage.analytics),
-          left('Approvals', AppPage.approvals),
+          leftStat('Approvals', AppPage.approvals),
         ],
     };
   }

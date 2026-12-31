@@ -14,10 +14,10 @@ class MoreTab extends StatelessWidget {
   const MoreTab({super.key});
   @override
   Widget build(BuildContext context) {
-    final role = SampleScope.of(context).role;
+    final model = SampleScope.of(context), role = model.role;
     return CompactPage(
       title: 'More',
-      subtitle: '${role.person}, ${role.place}',
+      subtitle: '${model.person}, ${model.place}',
       onHelp: () => openHelp(context),
       children: [
         const ViewAsStrip(),

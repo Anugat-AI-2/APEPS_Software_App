@@ -29,6 +29,7 @@ class CompactPage extends StatelessWidget {
       value: SystemUiOverlayStyle.dark,
       child: Stack(children: [
         SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(
             16, pad.top + 10, 16, pad.bottom + (footer == null ? 12 : 84)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -246,8 +247,9 @@ class DoneCircle extends StatelessWidget {
     final model = SampleScope.of(context);
     return IconButton(
       tooltip: task.done ? 'Mark as not done' : 'Mark as done',
-      onPressed: () {
-        model.toggleTask(task);
+      onPressed: () async {
+        if (!await saved(context, model.toggleTask(task)) || !context.mounted) return;
+        if (model.isLive) return showNote(context, 'Task finished');
         if (task.done) {
           showNote(context, 'Task done',
               action: 'Undo', onAction: () => model.toggleTask(task));

@@ -80,6 +80,12 @@ void main() {
       await tap(tester, find.text('Wrong place'));
       await tap(tester, find.widgetWithText(FilledButton, 'Send it back'));
       expect(find.text('Done today'), findsOneWidget);
+      expect(model.waitingOn(AppPage.approvals), 3);
+      // The bank's order is the GM's to check, and it closes the deal.
+      expect(model.withBank, hasLength(1));
+      await tap(tester, find.text('Arpa Aggregates'));
+      await tap(tester, find.widgetWithText(FilledButton, 'Approve'));
+      expect(model.withBank, isEmpty);
       expect(model.waitingOn(AppPage.approvals), 2);
     });
 

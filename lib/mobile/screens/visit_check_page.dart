@@ -30,8 +30,11 @@ class _VisitCheckPageState extends State<VisitCheckPage> {
     super.dispose();
   }
 
-  void _decide(bool yes, String result, [String reason = '']) {
-    final model = SampleScope.of(context)..decide(_item, yes, result, reason);
+  Future<void> _decide(bool yes, String result, [String reason = '']) async {
+    final model = SampleScope.of(context);
+    if (!await saved(context, model.decide(_item, yes, result, reason)) || !mounted) {
+      return;
+    }
     _checked++;
     final next = model.openWork.where((w) => w.job is VisitProof).firstOrNull;
     if (next == null) {
@@ -90,7 +93,7 @@ class _VisitCheckPageState extends State<VisitCheckPage> {
         ClipRRect(
           borderRadius: BorderRadius.circular(18),
           child: Stack(children: [
-            const SitePhoto(height: 220),
+            ProofPhoto(proof, height: 220),
             Positioned(
               left: 0, right: 0, bottom: 0,
               child: Container(

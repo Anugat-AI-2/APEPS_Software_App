@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'jobs.dart';
+import 'sample_data.dart';
 import 'theme.dart';
 
 /// Drawn stand-in for a site photo (samples use no real pictures).
@@ -74,4 +76,76 @@ class PersonAvatar extends StatelessWidget {
         child: Image.asset('assets/mobile/avatars/05.webp',
             width: size, height: size, fit: BoxFit.cover,
             excludeFromSemantics: true));
+}
+
+/// The photo sent with a visit, or the drawing in the samples.
+class ProofPhoto extends StatefulWidget {
+  const ProofPhoto(this.proof, {super.key, required this.height});
+  final VisitProof proof;
+  final double height;
+  @override
+  State<ProofPhoto> createState() => _ProofPhotoState();
+}
+
+class _ProofPhotoState extends State<ProofPhoto> {
+  Future<String?>? _link;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _link ??= SampleScope.of(context).photoOf(widget.proof);
+  }
+
+  @override
+  void didUpdateWidget(ProofPhoto old) {
+    super.didUpdateWidget(old);
+    if (old.proof.photoKey != widget.proof.photoKey) {
+      _link = SampleScope.of(context).photoOf(widget.proof);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.proof.photoKey == null
+      ? SitePhoto(height: widget.height)
+      : FutureBuilder(
+          future: _link,
+          builder: (context, link) => Container(
+            height: widget.height,
+            width: double.infinity,
+            color: AppColors.wash,
+            alignment: Alignment.center,
+            child: link.hasData
+                ? Image.network(link.data!,
+                    height: widget.height,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    semanticLabel: 'Photo of the visit',
+                    errorBuilder: (_, _, _) => const _NoPhoto())
+                : link.hasError
+                    ? const _NoPhoto()
+                    : const CircularProgressIndicator()));
+}
+
+class _NoPhoto extends StatelessWidget {
+  const _NoPhoto();
+  @override
+  Widget build(BuildContext context) =>
+      const Text('The photo could not be opened', style: AppText.meta);
+}
+
+/// The photo just taken.
+class TakenPhoto extends StatelessWidget {
+  const TakenPhoto(this.photo, {super.key, required this.height});
+  final VisitPhoto photo;
+  final double height;
+  @override
+  Widget build(BuildContext context) => photo.bytes == null
+      ? SitePhoto(height: height)
+      : ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Image.memory(photo.bytes!,
+              height: height,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              semanticLabel: 'Your photo'));
 }

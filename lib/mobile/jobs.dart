@@ -49,6 +49,8 @@ enum QuoteStatus {
   final String label;
 }
 
+const sampleGstin = '22AAAAA0000A1Z5', samplePan = 'AAAAA0000A';
+
 class Quote {
   Quote({
     required this.customer,
@@ -56,8 +58,8 @@ class Quote {
     required this.asked,
     required this.lines,
     required this.site,
-    this.gstin = '22AAAAA0000A1Z5',
-    this.pan = 'AAAAA0000A',
+    this.gstin = sampleGstin,
+    this.pan = samplePan,
     this.late = false,
     this.note = '',
     this.status = QuoteStatus.asked,
@@ -80,10 +82,18 @@ class Quote {
   num get tcsAmount => (subtotal + gstAmount) * tcs / 100;
   num get total => subtotal + gstAmount + tcsAmount;
 
-  String get machines => lines
-      .map((l) => '${l.count} ${l.model.toLowerCase()}${l.count > 1 ? 's' : ''}')
-      .join(', ');
+  String get machines => machineText(lines);
 }
+
+/// "2 excavators, 1 drill rig". Brand names keep their capitals.
+String machineText(List<QuoteLine> lines) => lines.map((l) {
+      final brand = l.model.contains(RegExp(r' [A-Z]'));
+      final name = brand ? l.model : l.model.toLowerCase();
+      return '${l.count} $name${l.count > 1 ? 's' : ''}';
+    }).join(', ');
+
+/// How much of it, from 0 to 1. Nothing out of nothing is 0.
+double share(num part, num whole) => whole == 0 ? 0 : part / whole;
 
 /// Why a deal is with Finance.
 enum DealStep { advance, bank, sign, due }
@@ -107,12 +117,20 @@ class Deal {
   /// What should arrive now.
   final int expected;
   int received;
+
+  /// What Finance is recording now, and where to find it at the bank.
+  int arrived = 0;
+  String reference = '';
   int get left => price - received;
 }
 
 /// How a visit was proved.
 class VisitProof {
-  const VisitProof({required this.by, required this.stamp, this.remark, this.flag});
+  const VisitProof({required this.by, required this.stamp, this.remark, this.flag,
+      this.photoKey});
+
+  /// Where the server keeps the photo.
+  final String? photoKey;
 
   /// The place and time the app wrote on the photo.
   final String by, stamp;
@@ -123,7 +141,10 @@ class VisitProof {
 }
 
 class JoiningPapers {
-  const JoiningPapers(this.person, this.job, this.papers);
+  JoiningPapers(this.person, this.job, this.papers);
+
+  /// Empty is a yes; anything else is why it goes back.
+  Map<String, String> said = {};
   final String person, job;
   final List<String> papers;
 }
@@ -143,8 +164,12 @@ enum DayMark {
 }
 
 class Staff {
-  const Staff(this.name, this.job, this.place);
+  const Staff(this.name, this.job, this.place, [this.id]);
   final String name, job, place;
+  final String? id;
+
+  /// Two people can have the same name.
+  String get key => id ?? name;
 }
 
 const staff = [
@@ -175,13 +200,17 @@ const markedEarly = {
 /// Company numbers for one stretch of time.
 class Period {
   const Period(this.label, this.winRate, this.open, this.wonCr, this.visits,
-      this.leadsAtStage, this.heat, this.places, this.people);
+      this.leadsAtStage, this.heat, this.places, this.people,
+      [this.stageNames]);
   final String label;
   final int winRate, open, visits;
   final double wonCr;
 
   /// How many leads came at least this far, in the order of the stages.
   final List<int> leadsAtStage;
+
+  /// The server's own names for them. Null uses the four stages.
+  final List<String>? stageNames;
 
   /// Hot, warm, cold.
   final List<int> heat;

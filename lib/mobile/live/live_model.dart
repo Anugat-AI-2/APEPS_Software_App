@@ -1,0 +1,1206 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../dates.dart';
+import '../jobs.dart';
+import '../roles.dart';
+import '../sample_data.dart';
+import '../theme.dart';
+import 'api.dart';
+import 'device.dart';
+
+typedef _Row = Map<String, dynamic>;
+
+/// The same pages with a server behind them. Nothing here is made up: what
+/// the server does not send is not shown.
+class LiveModel extends SampleModel {
+  LiveModel(this.api, this.signIns,
+      {this.camera = photoWithPlace, this.files = pdfFromPhone}) {
+    api.signIn = signIns[role] ?? const {};
+    refresh();
+  }
+
+  /// Built with `--dart-define-from-file`: the server's address and, until the
+  /// sign-in page is made, who each role signs in as on a test server.
+  static LiveModel? fromBuild() {
+    const server = String.fromEnvironment('APEPS_SERVER');
+    const people = String.fromEnvironment('APEPS_SIGN_INS', defaultValue: '{}');
+    if (server.isEmpty) return null;
+    final all = jsonDecode(people) as _Row;
+    return LiveModel(Api(server), {
+      for (final r in AppRole.values)
+        if (all[r.name] case final Map<String, dynamic> h) r: h.cast<String, String>(),
+    });
+  }
+
+  final Api api;
+  final Map<AppRole, Map<String, String>> signIns;
+  final Future<VisitPhoto?> Function() camera;
+  final Future<PdfFile?> Function() files;
+
+  _Loaded _now = _Loaded();
+  final List<WorkItem> _settled = [];
+  int _load = 0, _waiting = 0;
+  bool _sending = false, _closed = false;
+  String? _problem;
+
+  @override
+  bool get isLive => true;
+  @override
+  bool get ready => _now.ready;
+  @override
+  bool get busy => _waiting > 0;
+  @override
+  String? get problem => _problem;
+  @override
+  String get person => _now.name;
+  @override
+  String get place => _now.place;
+  @override
+  double? get leaveLeft => _now.leaveLeft;
+  @override
+  List<Staff> get team => _now.team;
+  @override
+  Map<String, int> get prices => _now.prices;
+  @override
+  List<Period> get numbers => _now.numbers;
+  @override
+  List<Lead> get leads => _now.leads;
+  @override
+  List<Quote> get quotes => _now.quotes;
+  @override
+  List<Deal> get deals => _now.deals;
+  @override
+  List<TaskItem> get tasks => _now.tasks;
+  @override
+  List<DayEvent> get events => _now.events;
+  @override
+  List<WorkItem> get allWork => [..._now.work, ..._settled];
+  @override
+  WorkItem itemFor(Quote q) => _now.work.firstWhere((w) => w.job == q);
+  @override
+  Lead leadNow(Lead l) =>
+      leads.where((x) => (x as LiveLead).id == (l as LiveLead).id).firstOrNull ?? l;
+
+  @override
+  void dispose() {
+    _closed = true;
+    api.close();
+    super.dispose();
+  }
+
+  void _tell() {
+    if (!_closed) notifyListeners();
+  }
+
+  @override
+  void viewAs(AppRole r) {
+    _now = _Loaded();
+    _settled.clear();
+    leaveAsked.clear();
+    api.signIn = signIns[r] ?? const {};
+    super.viewAs(r);
+    refresh();
+  }
+
+  @override
+  void openTab(int index) {
+    super.openTab(index);
+    refresh();
+  }
+
+  @override
+  Future<void> refresh() async {
+    final mine = ++_load;
+    _waiting++;
+    _problem = null;
+    // Told after the frame that asked for it.
+    await Future<void>.delayed(Duration.zero);
+    _tell();
+    try {
+      final fresh = await _Loader(this, _now.names).run();
+      // Somebody else may be looking by now.
+      if (mine == _load) _now = fresh;
+    } on ApiProblem catch (e) {
+      if (mine == _load) _problem = e.text;
+    } finally {
+      _waiting--;
+      _tell();
+    }
+  }
+
+  /// Sends one thing, then loads everything it may have changed.
+  Future<String?> _save(Future<void> Function() send) async {
+    if (_sending) return 'Still saving. Please wait a moment.';
+    _sending = true;
+    _waiting++;
+    _tell();
+    try {
+      await send();
+      await refresh();
+      return null;
+    } on ApiProblem catch (e) {
+      return e.text;
+    } finally {
+      _sending = false;
+      _waiting--;
+      _tell();
+    }
+  }
+
+  // ---- Visits ----
+
+  @override
+  Future<VisitPhoto?> takePhoto() => camera();
+  @override
+  Future<PdfFile?> choosePdf(String customer) => files();
+
+  @override
+  Future<String?> photoOf(VisitProof proof) async => proof.photoKey == null
+      ? null
+      : (await api.post('/media/presign-download', {'objectKey': proof.photoKey}))[
+          'downloadUrl'] as String;
+
+  @override
+  Future<String?> bookVisit(Lead l, DateTime day, int minutes) =>
+      _save(() => _plan(l as LiveLead, day, clock(minutes ~/ 60, minutes % 60)));
+
+  Future<String> _plan(LiveLead l, DateTime day, [String? time]) async =>
+      (await api.post('/sales/leads/${l.id}/visits/plan', {
+        'scheduledFor': _iso(day),
+        'scheduledTime': time?.toUpperCase(),
+      }))['id'] as String;
+
+  @override
+  Future<String?> visitLogged(Lead l, VisitReport details,
+          {required bool wantsQuotation,
+          required List<(String, String)> report}) =>
+      _save(() async {
+        final lead = l as LiveLead, photo = details.photo;
+        final key = await api.upload('visit-photo', 'image/jpeg', photo.bytes!);
+        // A visit that was sent back, or was never booked, is booked for now.
+        final visit = lead.bookedVisit ?? await _plan(lead, SampleModel.today);
+        await api.post('/sales/leads/${lead.id}/visits', {
+          'visitId': visit,
+          'latitude': photo.latitude,
+          'longitude': photo.longitude,
+          'accuracyMeters': photo.accuracy,
+          'photoObjectKey': key,
+          'temperature': details.interest,
+          'report': {
+            if (details.met.isNotEmpty) 'personMet': details.met,
+            // The server keeps no separate answer for "How did it go?".
+            'remarks': [details.result, if (details.note.isNotEmpty) details.note]
+                .join('. '),
+            if (details.nextVisit != null) 'nextVisitDate': _iso(details.nextVisit!),
+            'modelsDiscussed': [
+              for (final m in details.machines) ?_now.modelIds[m],
+            ],
+            'temperature': details.interest,
+          },
+        });
+      });
+
+  // ---- Quotations ----
+
+  _Row _quoteBody(Quote q) => {
+        'customerGstin': q.gstin,
+        'customerPan': q.pan,
+        'items': [
+          for (final l in q.lines)
+            {'modelId': _now.modelIds[l.model], 'quantity': l.count, 'basicPrice': l.price},
+        ],
+        'gstPercent': q.gst,
+        'tcsPercent': q.tcs,
+        'registeredBy': q.registeredByUs ? 'Hiralal' : 'Customer',
+        'registrationRto': q.rto.isEmpty ? null : q.rto,
+        'insuranceIncluded': q.insurance == null,
+        'insuranceAmount': q.insurance,
+        'focItems': q.extras.isEmpty ? null : q.extras,
+        'deliverySite': q.site,
+      };
+
+  @override
+  Future<String?> quotationAsked(Lead l, Quote q) => _save(() => api.post(
+      '/sales/leads/${(l as LiveLead).id}/quotations',
+      {..._quoteBody(q), 'note': q.note.isEmpty ? null : q.note}));
+
+  @override
+  Future<String?> quotationReady(WorkItem item, Quote q, PdfFile pdf) =>
+      _save(() async {
+        final key = await api.upload('quotation-pdf', 'application/pdf', pdf.bytes!);
+        await api.post('/sales/quotations/${(q as LiveQuote).id}/draft',
+            {..._quoteBody(q), 'pdfObjectKey': key});
+      });
+
+  @override
+  Quote? quoteOf(Lead l) =>
+      quotes.where((q) => (q as LiveQuote).leadId == (l as LiveLead).id).firstOrNull;
+
+  @override
+  Future<String?> quotationShared(Lead l) => _save(() => api
+      .post('/sales/quotations/${(quoteOf(l)! as LiveQuote).id}/share'));
+
+  // ---- Decisions, leave, attendance, tasks ----
+
+  @override
+  Future<String?> decide(WorkItem item, bool yes, String result,
+          [String reason = '']) =>
+      _save(() async {
+        await item.send!(yes, reason);
+        item.result = result;
+        _settled.add(item);
+      });
+
+  @override
+  Future<String?> askLeave(String kind, DateTime first, int count, String why) =>
+      _save(() => api.post('/hr/leave-requests', {
+            'startDate': _iso(first),
+            'endDate': _iso(DateTime(first.year, first.month, first.day + count - 1)),
+            'reason': why,
+            'leaveType':
+                _leaveNames.entries.firstWhere((e) => e.value == kind).key,
+          }));
+
+  @override
+  Future<String?> openPaper(JoiningPapers of, String paper) async {
+    try {
+      final id = (of as LivePapers).ids[paper];
+      final link = await api.get('/hr/onboarding/documents/$id/download-url');
+      final opened = await launchUrl(
+          Uri.parse((link['downloadUrl'] ?? link['url']) as String),
+          mode: LaunchMode.externalApplication);
+      return opened ? null : 'This phone could not open the $paper.';
+    } on ApiProblem catch (e) {
+      return e.text;
+    }
+  }
+
+  @override
+  DayMark? markOn(int daysAgo, String person) =>
+      _now.marks[person]?[_iso(SampleModel.inDays(-daysAgo))];
+
+  @override
+  Future<String?> openDay(int daysAgo) async {
+    final day = SampleModel.inDays(-daysAgo);
+    if (_now.months.contains(_month(day))) return null;
+    try {
+      await _loadMonth(_now, day);
+      return null;
+    } on ApiProblem catch (e) {
+      return e.text;
+    }
+  }
+
+  /// The server gives one person's month at a time.
+  Future<void> _loadMonth(_Loaded to, DateTime day) async {
+    await Future.wait([
+      for (final s in to.team)
+        api
+            .get('/hr/attendance?employeeId=${s.id}&year=${day.year}&month=${day.month}')
+            .then((days) => (to.marks[s.key] ??= {}).addAll(_marksIn(days as List))),
+    ]);
+    to.months.add(_month(day));
+  }
+
+  @override
+  Future<String?> saveMarks(int daysAgo, Map<String, DayMark> marks) =>
+      _save(() => api.post('/hr/attendance/mark-bulk', {
+            'workDate': _iso(SampleModel.inDays(-daysAgo)),
+            'marks': [
+              for (final e in marks.entries)
+                {'employeeId': e.key, 'absenceCode': _markCodes[e.value]},
+            ],
+          }));
+
+  /// Your own task closes. One from somebody else goes back to them to check.
+  @override
+  Future<String?> toggleTask(TaskItem t) async {
+    final task = t as LiveTask;
+    if (task.done) {
+      return task.status == 'in_review'
+          ? 'The person who gave you this is checking it.'
+          : 'This task is closed.';
+    }
+    Future<_Row> to(String status) async => await api.patch(
+        '/tasks/${task.id}/status',
+        {'status': status, 'confirmComplete': status == 'closed' ? true : null}) as _Row;
+    return _save(() async {
+      if (task.canClose) {
+        await to('closed');
+        return;
+      }
+      if (task.status != 'in_progress') await to('in_progress');
+      await to('in_review');
+    });
+  }
+
+  // ---- What Home shows ----
+
+  @override
+  List<Stat> get stats {
+    const blue = AppColors.blue, green = AppColors.green;
+    int sum(String key) =>
+        _now.targets.fold(0, (s, t) => s + (t[key] as num).toInt());
+    Stat aim(String name, String done, String goal, Color color, String note) =>
+        Stat(name, '${sum(done)}', sum(goal) == 0 ? '' : ' / ${sum(goal)}',
+            share(sum(done), sum(goal)), color, note, AppPage.sales);
+    return switch (role) {
+      AppRole.salesManager => [
+          aim('Visits', 'achievedVisits', 'visitsTarget', blue,
+              visitsWaiting == 0 ? 'this month' : '$visitsWaiting waiting'),
+          aim('Sold', 'achievedUnits', 'unitsTarget', green, 'this month'),
+          taskStat,
+        ],
+      AppRole.coordinator => [
+          leftStat('Quotations', AppPage.quotations),
+          Stat('Finished', '${quotes.where((q) => q.status != QuoteStatus.asked).length}',
+              ' / ${quotes.length}',
+              share(quotes.where((q) => q.status != QuoteStatus.asked).length,
+                  quotes.length),
+              green, 'quotations', AppPage.quotations),
+          taskStat,
+        ],
+      AppRole.gmSales => [
+          leftStat('Approvals', AppPage.approvals),
+          aim('Sold', 'achievedUnits', 'unitsTarget', green, 'team, this month'),
+          aim('Visits', 'achievedVisits', 'visitsTarget', AppColors.amber,
+              'team, this month'),
+        ],
+      AppRole.finance => [
+          leftStat('Payments', AppPage.payments),
+          Stat('To come', shortRupees(deals.fold<num>(0, (s, d) => s + d.left)), '',
+              share(deals.fold<num>(0, (s, d) => s + d.received),
+                  deals.fold<num>(0, (s, d) => s + d.price)),
+              green, '${deals.length} deals', AppPage.payments),
+          taskStat,
+        ],
+      AppRole.hr => super.stats,
+      AppRole.ceo => [
+          Stat('Sales', '₹${_two(_now.wonCr)}', ' Cr', _now.wonCr > 0 ? 1 : 0,
+              green, 'this month', AppPage.analytics),
+          Stat('Sold', '${_now.won}', _now.goal == 0 ? '' : ' / ${_now.goal}',
+              share(_now.won, _now.goal), blue, 'machines', AppPage.analytics),
+          leftStat('Approvals', AppPage.approvals),
+        ],
+    };
+  }
+
+  @override
+  List<Facts> get facts => switch (role) {
+        AppRole.salesManager || AppRole.coordinator => const [],
+        AppRole.finance => deals.isEmpty ? const [] : super.facts,
+        AppRole.gmSales => [
+            if (_now.targets.isNotEmpty)
+              Facts('Your team this month', [
+                for (final t in _now.targets)
+                  Fact(
+                      t['employeeName'] as String,
+                      (t['visitsTarget'] as num) == 0
+                          ? '${t['achievedVisits']}'
+                          : '${t['achievedVisits']} / ${t['visitsTarget']}',
+                      'visits, ${t['achievedUnits']} of ${t['unitsTarget']} machines sold',
+                      part: share(t['achievedVisits'] as num, t['visitsTarget'] as num)
+                          .clamp(0, 1)
+                          .toDouble()),
+              ]),
+          ],
+        AppRole.hr => [
+            if ([
+              for (final s in team)
+                if (markOn(0, s.key) case final m?
+                    when m != DayMark.present && m != DayMark.holiday)
+                  Fact(s.name, m.label, '${s.job}, ${s.place}'),
+            ] case final away when away.isNotEmpty)
+              Facts('Away today', away),
+          ],
+        AppRole.ceo => [
+            if (_now.units.isNotEmpty)
+              Facts('Dealerships this month', [
+                for (final u in _now.units)
+                  Fact(u['name'] as String, '₹${_two(u['wonThisMonthCr'] as num)} Cr',
+                      '${u['wonThisMonth']} won, ${u['openLeads']} open worth ₹${_two(u['openCr'] as num)} Cr',
+                      part: share(u['wonThisMonth'] as num, u['unitsTarget'] as num)
+                          .clamp(0, 1)
+                          .toDouble()),
+              ], icon: Icons.storefront_rounded),
+            if (_now.lateWork.isNotEmpty)
+              Facts('Late work', [
+                for (final (name, n) in _now.lateWork)
+                  Fact(name, '$n late', 'tasks past their time', warn: true),
+              ]),
+          ],
+      };
+}
+
+/// One answer from the server for one person.
+class _Loaded {
+  bool ready = false;
+  String name = '', place = '';
+  double? leaveLeft;
+  List<Staff> team = [];
+  Map<String, int> prices = {};
+
+  /// Machine names by id, and the other way round.
+  Map<String, String> names = {}, modelIds = {};
+  List<Period> numbers = const [];
+  List<Lead> leads = [];
+  List<Quote> quotes = [];
+  List<Deal> deals = [];
+  List<TaskItem> tasks = [];
+  List<DayEvent> events = [];
+  List<WorkItem> work = [];
+  Map<String, Map<String, DayMark>> marks = {};
+  Set<String> months = {};
+  List<_Row> targets = [], units = [];
+  List<(String, int)> lateWork = [];
+  double wonCr = 0;
+  int won = 0, goal = 0;
+}
+
+class _Loader {
+  _Loader(this.model, Map<String, String> known) {
+    to.names = {...known};
+  }
+  final LiveModel model;
+  final to = _Loaded();
+  Api get api => model.api;
+
+  static const _yesNo = [
+    WorkChoice('Approve', 'Approved'),
+    WorkChoice('Do not approve', 'Not approved'),
+  ];
+
+  /// Its last answer decides what the person sees, so all of it must arrive.
+  Future<_Loaded> run() async {
+    final role = model.role, today = SampleModel.today;
+    final month = 'year=${today.year}&month=${today.month}';
+    final me = await api.get('/auth/me') as _Row;
+    final id = me['userId'] as String;
+    final units = [
+      for (final m in me['memberships'] as List)
+        if (m['unitName'] case final String n) n,
+    ];
+    to
+      ..name = me['name'] as String
+      ..place = units.isEmpty ? 'All dealerships' : units.join(', ');
+    final sells = role == AppRole.salesManager ||
+        role == AppRole.coordinator ||
+        role == AppRole.gmSales ||
+        role == AppRole.ceo;
+    if (sells) await _products();
+    await Future.wait([
+      _tasks(),
+      _meetings(),
+      if (role.isMarked) _ownDays(month),
+      if (sells) _leads(role),
+      if (role == AppRole.salesManager || role == AppRole.gmSales) _targets(month, role, id),
+      if (role == AppRole.gmSales || role == AppRole.hr) _visits(role),
+      if (role == AppRole.gmSales) _newLeads(),
+      if (role == AppRole.salesManager || role == AppRole.gmSales || role == AppRole.ceo)
+        _leave('gm'),
+      if (role == AppRole.hr) _leave('hr'),
+      if (role == AppRole.gmSales || role == AppRole.hr || role == AppRole.ceo)
+        _finishedTasks(),
+      if (role == AppRole.hr) ...[_team(id), _papers()],
+      if (role == AppRole.finance) _payments(),
+      if (role == AppRole.ceo) _company(),
+    ]);
+    return to..ready = true;
+  }
+
+  Future<void> _products() async {
+    for (final p in await api.get('/sales/products?includeInactive=true') as List) {
+      final name = p['name'] as String, id = p['id'] as String;
+      to.names[id] = name;
+      to.modelIds[name] = id;
+      if (p['price']?['standardPrice'] case final num price
+          when p['isActive'] == true) {
+        to.prices[name] = price.round();
+      }
+    }
+  }
+
+  // ---- Leads and their visits and quotations ----
+
+  Future<void> _leads(AppRole role) async {
+    final rows = (await api.get('/sales/leads') as List).cast<_Row>();
+    if (role == AppRole.salesManager || role == AppRole.coordinator) {
+      await _quotes(rows, role);
+    }
+    final visits = <String, List<_Row>>{};
+    if (role.visits) {
+      await Future.wait([
+        for (final r in rows)
+          api.get('/sales/leads/${r['id']}/visits').then((v) =>
+              visits[r['id'] as String] = (v as List).cast<_Row>()),
+      ]);
+    }
+    for (final r in rows) {
+      if (r['status'] == 'closed_lost') continue;
+      final lead = _lead(r, visits[r['id']] ?? const [], role);
+      to.leads.add(lead);
+      if (role == AppRole.gmSales &&
+          r['paymentRoute'] == 'bank' &&
+          r['status'] == 'finance_handoff') {
+        await _bankOrder(lead);
+      }
+    }
+    if (role == AppRole.salesManager) {
+      model.visitsWaiting = [for (final v in visits.values) ...v]
+          .where((v) =>
+              v['status'] == 'done' &&
+              v['gm_verification_status'] != 'rejected' &&
+              v['hr_verification_status'] == 'pending')
+          .length;
+    }
+  }
+
+  LiveLead _lead(_Row r, List<_Row> visits, AppRole role) {
+    final worth = double.tryParse('${r['estimatedValue']}') ?? 0;
+    final wants = [
+      for (final m in r['machines'] as List)
+        QuoteLine(to.names[m['modelId']] ?? 'Machine', (m['quantity'] as num).toInt(),
+            (m['expectedPrice'] as num?)?.round()),
+    ];
+    final status = r['status'] as String;
+    final stages = (r['visitStagesCompleted'] as List).length;
+    final booked = visits
+        .where((v) => v['status'] == 'planned')
+        .toList()
+      ..sort((a, b) => '${a['scheduled_for']}'.compareTo('${b['scheduled_for']}'));
+    final done = visits.where((v) => v['status'] == 'done').toList()
+      ..sort((a, b) => '${b['visited_at']}'.compareTo('${a['visited_at']}'));
+    final quote = to.quotes
+        .where((q) => (q as LiveQuote).leadId == r['id'])
+        .firstOrNull as LiveQuote?;
+    final (need, next) = _next(r, booked.firstOrNull, done.firstOrNull, quote, role);
+    final lead = LiveLead(
+        id: r['id'] as String,
+        gstin: r['gstin'] as String?,
+        wants: wants,
+        bookedVisit: booked.firstOrNull?['id'] as String?,
+        customer: (r['customerName'] ?? r['title'] ?? 'No name') as String,
+        contact: (r['contactPerson'] ?? 'No contact yet') as String,
+        place: (r['town'] ?? r['location'] ?? 'No place yet') as String,
+        machine: wants.isEmpty ? 'No machine yet' : machineText(wants),
+        value: shortRupees(worth * 1e7),
+        lakh: (worth * 100).round(),
+        step: status == 'closed_won'
+            ? LeadStep.won
+            : LeadStep.values[stages.clamp(0, LeadStep.finance.index)],
+        need: need,
+        next: next);
+    for (final v in [...booked, ...done]) {
+      to.events.add(DayEvent(_day(v['scheduled_for']), _minutes(v['scheduled_time']),
+          'Visit ${lead.customer}', lead.place, lead: lead)
+        ..done = v['status'] == 'done'
+        ..outcome = v['gm_verification_status'] == 'rejected' ||
+                v['hr_verification_status'] == 'rejected'
+            ? 'Sent back to you'
+            : v['hr_verification_status'] == 'approved'
+                ? 'Approved by your GM and HR'
+                : v['gm_verification_status'] == 'approved'
+                    ? 'Approved by your GM, now with HR'
+                    : 'Sent to your GM');
+    }
+    return lead;
+  }
+
+  /// What the person has to do now, worked out from where things stand.
+  (LeadNeed, String) _next(
+      _Row r, _Row? booked, _Row? done, LiveQuote? quote, AppRole role) {
+    final status = r['status'] as String;
+    if (status == 'closed_won') return (LeadNeed.nothing, 'Order won');
+    if (r['approvalStatus'] == 'pending') {
+      return (LeadNeed.nothing, 'Waiting for the GM to approve this lead');
+    }
+    if (status == 'finance_handoff') {
+      return (LeadNeed.nothing, r['paymentRoute'] == 'bank'
+          ? 'Waiting for the GM to check the bank\'s order'
+          : 'Waiting for Finance to confirm the advance');
+    }
+    if (status == 'payment_pursuit') {
+      final due = r['paymentDueDate'];
+      return (LeadNeed.nothing,
+          due == null ? 'Money is still due' : 'Rest of the money is due ${shortDate(_day(due))}');
+    }
+    if (!role.visits) {
+      final n = r['visitCount'] as num;
+      return (LeadNeed.nothing, '${r['assignedToName']}, ${n == 1 ? '1 visit' : '$n visits'}');
+    }
+    if (booked != null) {
+      final day = _day(booked['scheduled_for']), time = booked['scheduled_time'];
+      final when = time == null ? '' : ' at ${'$time'.toLowerCase()}';
+      if (!day.isAfter(SampleModel.today)) {
+        return (LeadNeed.logVisit, DateUtils.isSameDay(day, SampleModel.today)
+            ? 'Visit today$when'
+            : 'Visit was booked for ${shortDate(day)}');
+      }
+      return (LeadNeed.nothing, 'Visit booked for ${shortDate(day)}$when');
+    }
+    if (done == null) return (LeadNeed.bookVisit, 'Needs a visit booked');
+    if (done['gm_verification_status'] == 'rejected' ||
+        done['hr_verification_status'] == 'rejected') {
+      final why = '${done['gm_note'] ?? done['hr_note'] ?? 'please do it again'}';
+      return (LeadNeed.redoVisit, 'Sent back: ${why.toLowerCase()}');
+    }
+    return switch (quote?.status) {
+      null => (LeadNeed.askQuotation, done['gm_verification_status'] == 'pending'
+          ? 'The GM is checking your visit. Quotation is next'
+          : 'Visit approved. Quotation is next'),
+      QuoteStatus.asked => (LeadNeed.nothing, 'Quotation is being prepared'),
+      QuoteStatus.ready => (LeadNeed.shareQuotation, 'Quotation is ready to share'),
+      QuoteStatus.shared => (LeadNeed.nothing, quote!.isFinal
+          ? 'Final price agreed. Hand it to Finance'
+          : 'Quotation shared. Agree on the final price'),
+    };
+  }
+
+  Future<void> _quotes(List<_Row> leads, AppRole role) async {
+    final queue = (await api.get('/sales/quotations-queue') as List).cast<_Row>();
+    final own = {for (final l in leads) l['id']: l};
+    // Only the newest version of each lead's quotation counts.
+    final newest = <String, _Row>{};
+    for (final q in queue) {
+      final old = newest[q['leadId']];
+      if (old == null || (q['version'] as num) > (old['version'] as num)) {
+        newest[q['leadId'] as String] = q;
+      }
+    }
+    final full = await Future.wait([
+      for (final q in newest.values) api.get('/sales/quotations/${q['id']}'),
+    ]);
+    for (final (i, row) in newest.values.indexed) {
+      final q = full[i] as _Row;
+      final asked = DateTime.parse(q['requestedAt'] as String)
+          .toUtc()
+          .add(const Duration(hours: 5, minutes: 30));
+      final days = SampleModel.today.difference(DateUtils.dateOnly(asked)).inDays;
+      final quote = LiveQuote(
+          id: q['id'] as String,
+          leadId: q['leadId'] as String,
+          isFinal: q['isFinal'] == true,
+          customer: row['customerName'] as String,
+          askedBy: q['requestedByName'] as String,
+          asked: switch (days) { <= 0 => 'today', 1 => 'yesterday', _ => '$days days ago' },
+          late: days > 1 && q['status'] == 'requested',
+          site: (q['deliverySite'] ?? own[q['leadId']]?['town'] ?? '') as String,
+          gstin: (q['customerGstin'] ?? own[q['leadId']]?['gstin'] ?? '') as String,
+          pan: (q['customerPan'] ?? '') as String,
+          note: (q['note'] ?? '') as String,
+          status: switch (q['status']) {
+            'requested' => QuoteStatus.asked,
+            'drafted' => QuoteStatus.ready,
+            _ => QuoteStatus.shared,
+          },
+          lines: [
+            for (final l in q['items'] as List)
+              QuoteLine((l['modelName'] ?? to.names[l['modelId']] ?? 'Machine') as String,
+                  (l['quantity'] as num).toInt(), (l['basicPrice'] as num?)?.round()),
+          ])
+        ..gst = (q['gstPercent'] as num? ?? 18).toDouble()
+        ..tcs = (q['tcsPercent'] as num? ?? 1).toDouble()
+        ..rto = (q['registrationRto'] ?? '') as String
+        ..extras = (q['focItems'] ?? '') as String
+        ..registeredByUs = q['registeredBy'] != 'Customer'
+        ..insurance = q['insuranceIncluded'] == true
+            ? null
+            : (q['insuranceAmount'] as num?)?.round();
+      to.quotes.add(quote);
+      if (role == AppRole.coordinator && quote.status == QuoteStatus.asked) {
+        to.work.add(WorkItem(AppPage.quotations, 'To prepare', quote.customer,
+            '${quote.machines}, asked ${quote.asked}', 'Prepare', const [],
+            late: quote.late, job: quote));
+      }
+    }
+  }
+
+  Future<void> _targets(String month, AppRole role, String id) async {
+    to.targets = [
+      for (final t in (await api.get('/sales/monthly-targets?$month') as List).cast<_Row>())
+        if (role == AppRole.gmSales || t['employeeId'] == id) t,
+    ];
+  }
+
+  // ---- Approvals ----
+
+  Future<void> _visits(AppRole role) async {
+    final who = role == AppRole.hr ? 'hr' : 'gm';
+    for (final v in await api.get('/sales/visits/verification/$who') as List) {
+      final at = _when(v['visitedAt']);
+      final place = '${v['placeName'] ?? 'Place not known'}';
+      final far = RegExp(r'Logged (\d+) m').firstMatch('${v['flagReason']}');
+      final away = far == null ? 0 : int.parse(far[1]!);
+      to.work.add(WorkItem(
+          AppPage.approvals, 'Visits', '${v['customerName'] ?? v['leadTitle']}',
+          'Visited by ${v['employeeName']}${who == 'hr' ? ', verified by the GM' : ''}',
+          'Check', const [],
+          facts: [
+            ('Met', '${v['personMet'] ?? 'Not written'}'),
+            ('Place', place),
+            ('Time', at),
+            if (v['unitName'] case final String u) ('Dealership', u),
+          ],
+          job: VisitProof(
+              by: v['employeeName'] as String,
+              stamp: '${place.split(',').first}, $at',
+              remark: v['remarks'] as String?,
+              photoKey: v['photoObjectKey'] as String?,
+              flag: v['flagged'] != true
+                  ? null
+                  : far == null
+                      ? '${v['flagReason']}. Look closely.'
+                      : 'This was logged ${away < 1000 ? '$away m' : '${(away / 1000).round()} km'} '
+                          'away from the customer. Look closely.'),
+          send: (yes, reason) => api.post('/sales/visits/${v['visitId']}/verify/$who',
+              {'approve': yes, 'note': reason.isEmpty ? null : reason})));
+    }
+  }
+
+  Future<void> _newLeads() async {
+    for (final l in await api.get('/sales/leads/pending-approval') as List) {
+      to.work.add(WorkItem(AppPage.approvals, 'New leads',
+          '${l['customerName'] ?? l['title']}', 'Added by ${l['createdByName'] ?? l['assignedToName']}',
+          'Open', _yesNo,
+          facts: [
+            ('Contact', '${l['contactPerson'] ?? 'Not written'}'),
+            ('Place', '${l['town'] ?? l['location'] ?? 'Not written'}'),
+            ('Value', shortRupees((double.tryParse('${l['estimatedValue']}') ?? 0) * 1e7)),
+          ],
+          whyNot: const ['Somebody else has this customer', 'Not a real enquiry', 'Details are missing'],
+          send: (yes, reason) => api.post('/sales/leads/${l['id']}/approval', {
+                'approve': yes,
+                'rejectionReason': yes ? null : reason,
+              })));
+    }
+  }
+
+  Future<void> _bankOrder(LiveLead lead) async {
+    final po = await api.get('/sales/leads/${lead.id}/finance/bank-po') as _Row;
+    if (po['status'] != 'waiting') return;
+    to.work.add(WorkItem(AppPage.approvals, 'Bank orders', lead.customer,
+        '${lead.value}, added by ${po['uploadedByName']}', 'Open', _yesNo,
+        facts: [('Machine', lead.machine), ('Value', lead.value),
+          ('Added by', '${po['uploadedByName']}')],
+        whyNot: const ['Not clear', 'Wrong amount', 'Wrong customer'],
+        send: (yes, reason) => api.post(
+            '/sales/leads/${lead.id}/finance/bank-po/verify',
+            {'approve': yes, 'note': reason.isEmpty ? null : reason})));
+  }
+
+  Future<void> _leave(String queue) async {
+    for (final l in await api.get('/hr/leave-requests?queue=$queue') as List) {
+      final from = _day(l['startDate']), until = _day(l['endDate']);
+      final n = until.difference(from).inDays + 1;
+      final kind = _leaveNames[l['leaveType']] ?? 'Leave';
+      final left = l['availableLeaveBalance'] as num?;
+      to.work.add(WorkItem(AppPage.approvals, 'Leave', l['employeeName'] as String,
+          '$kind, ${n == 1 ? '1 day' : '$n days'}', 'Open', _yesNo,
+          facts: [
+            ('Role', _roleName('${l['role']}')),
+            ('From', shortDate(from)),
+            ('For', n == 1 ? '1 day' : '$n days'),
+            ('Why', '${l['reason']}'),
+            if (left != null) ('Leave left', '$left'),
+            if (l['hasScheduledVisitConflict'] == true)
+              ('Careful', '${l['conflictingVisitsCount']} visits are booked then'),
+          ],
+          whyNot: const ['Too many people are away', 'Important work on that day', 'Not enough leave left'],
+          send: (yes, reason) => api.post('/hr/leave-requests/${l['id']}/$queue-approval',
+              {'approve': yes, 'note': reason.isEmpty ? null : reason})));
+    }
+  }
+
+  /// Work this person gave to others, now finished and waiting for them.
+  Future<void> _finishedTasks() async {
+    final found = await api.get('/tasks?view=assigned_by_me&status=in_review&limit=50');
+    for (final t in found['rows'] as List) {
+      to.work.add(WorkItem(AppPage.approvals, 'Finished tasks', t['title'] as String,
+          'Done by ${t['assigneeName']}', 'Open', const [
+        WorkChoice('Yes, it is done', 'Closed'),
+        WorkChoice('Not done yet', 'Sent back'),
+      ],
+          icon: Icons.task_alt_rounded,
+          facts: [('Done by', '${t['assigneeName']}')],
+          send: (yes, _) => api.patch('/tasks/${t['id']}/status', {
+                'status': yes ? 'closed' : 'in_progress',
+                'confirmComplete': yes ? true : null,
+              })));
+    }
+  }
+
+  // ---- HR ----
+
+  /// Everybody but yourself: nobody may mark their own attendance.
+  Future<void> _team(String me) async {
+    to.team = [
+      for (final e in await api.get('/hr/admin/employees') as List)
+        if (e['id'] != me)
+          Staff(e['name'] as String, _roleName('${e['role_code']}'),
+            (e['unit_name'] ?? 'Head office') as String, e['id'] as String),
+    ]..sort((a, b) => '${a.place} ${a.name}'.compareTo('${b.place} ${b.name}'));
+    await model._loadMonth(to, SampleModel.today);
+  }
+
+  static const _paperNames = {
+    'photo': 'Photo', 'marksheet': 'Marksheet', 'aadhaar': 'Aadhaar', 'pan': 'PAN',
+  };
+
+  Future<void> _papers() async {
+    final people = <String, List<_Row>>{};
+    for (final d in await api.get('/hr/onboarding/documents?queue=hr') as List) {
+      (people[d['employeeId'] as String] ??= []).add(d as _Row);
+    }
+    for (final docs in people.values) {
+      final papers = LivePapers(
+          '${docs.first['employeeName']}',
+          [_roleName('${docs.first['employeeRole']}'), ?docs.first['employeeUnit'] as String?]
+              .join(', '),
+          {
+            for (final d in docs)
+              _paperNames[d['docType']] ?? '${d['docType']}': d['id'] as String,
+          });
+      to.work.add(WorkItem(AppPage.approvals, 'Joining papers', papers.person,
+          docs.length == 1 ? '1 paper to check' : '${docs.length} papers to check',
+          'Check', const [],
+          job: papers,
+          send: (_, _) async {
+            for (final e in papers.ids.entries) {
+              final why = papers.said[e.key]!;
+              await api.post('/hr/onboarding/documents/${e.value}/decision',
+                  {'approve': why.isEmpty, 'reason': why.isEmpty ? null : why});
+            }
+          }));
+    }
+  }
+
+  // ---- Finance ----
+
+  Future<void> _payments() async {
+    final rows = (await api.get('/sales/finance/queue') as List).cast<_Row>();
+    final more = await Future.wait([
+      for (final r in rows) api.get('/sales/leads/${r['id']}/finance/due'),
+    ]);
+    for (final (i, r) in rows.indexed) {
+      final due = more[i] as _Row;
+      final price = (due['quotedTotal'] as num?)?.round() ?? 0;
+      final received = (due['receivedTotal'] as num).round();
+      final bank = r['payment_route'] == 'bank';
+      final step = r['status'] == 'payment_pursuit'
+          ? DealStep.due
+          : bank
+              ? DealStep.bank
+              : r['payment_route'] == 'advance' ? DealStep.advance : DealStep.sign;
+      final until = r['payment_due_date'] == null ? null : _day(r['payment_due_date']);
+      final late = until != null && until.isBefore(SampleModel.today);
+      final expected = step == DealStep.advance
+          ? (double.tryParse('${r['expected_advance_amount']}') ?? 0).round()
+          : price - received;
+      final deal = LiveDeal(
+          id: r['id'] as String,
+          customer: r['customer_name'] as String,
+          // Finance may not open the lead, so its title is all there is.
+          machine: (r['title'] ?? r['customer_name']) as String,
+          dealership: (r['dealership'] ?? 'Head office') as String,
+          by: r['sales_employee_name'] as String,
+          price: price,
+          received: received,
+          expected: expected,
+          step: step,
+          dueText: until == null
+              ? 'No date was promised'
+              : late
+                  ? 'Late. It was due ${shortDate(until)}'
+                  : 'It is due ${shortDate(until)}');
+      to.deals.add(deal);
+      if (step == DealStep.bank) continue;
+      to.work.add(WorkItem(
+          AppPage.payments, '', deal.customer,
+          switch (step) {
+            DealStep.advance => 'Confirm the ${shortRupees(expected)} advance',
+            DealStep.due => '${shortRupees(deal.left)}, '
+                '${until == null ? 'no date' : '${late ? 'was due' : 'due'} ${shortDate(until)}'}',
+            _ => 'Check it is ready to sign',
+          },
+          step == DealStep.due ? 'Record' : 'Check', const [],
+          late: late, job: deal, send: (yes, reason) => _money(deal, yes, reason)));
+    }
+  }
+
+  Future<void> _money(LiveDeal d, bool yes, String reason) async {
+    final at = '/sales/leads/${d.id}/finance';
+    final money = {'amount': d.arrived, 'bankReferenceNumber': d.reference};
+    switch (d.step) {
+      case DealStep.advance when yes:
+        await api.post('$at/confirm-advance', money);
+      case DealStep.due when yes:
+        final all = d.arrived >= d.left;
+        final now = await api.post('$at/payments',
+            {...money, 'kind': all ? 'final' : 'instalment'}) as _Row;
+        // Paid in full closes the order.
+        if (now['isSettled'] == true) {
+          await api.post('$at/verify-payment', {'approve': true});
+        }
+      case DealStep.due:
+        await api.post('$at/payment-not-received', {'note': reason});
+      default:
+        await api.post('$at/ready-to-sign',
+            {'approve': yes, 'note': reason.isEmpty ? null : reason});
+    }
+  }
+
+  // ---- The CEO's numbers ----
+
+  Future<void> _company() async {
+    final [all, month, people] = await Future.wait([
+      api.get('/analytics/dashboard'),
+      api.get('/sales/company-overview'),
+      api.get('/tasks/team'),
+    ]);
+    int n(Object? v) => (v as num).toInt();
+    double sum(Iterable<dynamic> rows, String key) =>
+        rows.fold(0, (s, r) => s + (r[key] as num));
+    to.units = (month['units'] as List).cast<_Row>();
+    to
+      ..won = sum(to.units, 'wonThisMonth').round()
+      ..wonCr = sum(to.units, 'wonThisMonthCr')
+      ..goal = sum(to.units, 'unitsTarget').round()
+      ..lateWork = [
+        for (final p in people as List)
+          if (n(p['overdueCount']) > 0) (p['name'] as String, n(p['overdueCount'])),
+      ];
+    final places = all['byDealership'] as List, totals = all['totals'] as _Row;
+    to.numbers = [
+      Period(
+          'So far',
+          (all['conversion']['overallRatePct'] as num).round(),
+          n(totals['openLeads']),
+          sum(places, 'wonValue'),
+          n(all['visitStats']['visitsDone']),
+          [for (final s in all['funnel'] as List) n(s['leadsReached'])],
+          [for (final t in const ['hot', 'warm', 'cold']) n(all['temperature'][t])],
+          [
+            for (final p in places)
+              (p['unitName'] as String, (p['wonValue'] as num).toDouble(),
+                  n(p['closedWon']), n(p['openLeads']),
+                  double.parse((p['pipelineValue'] as num).toStringAsFixed(2))),
+          ],
+          [
+            for (final e in all['byEmployee'] as List)
+              (e['employeeName'] as String, n(e['closedWon']), n(e['totalLeads']),
+                  n(e['visits'])),
+          ],
+          [for (final s in all['funnel'] as List) s['label'] as String]),
+    ];
+  }
+
+  // ---- Everyone ----
+
+  Future<void> _tasks() async {
+    final found = await api.get('/tasks?view=assigned_to_me&limit=100');
+    final today = SampleModel.today;
+    for (final t in found['rows'] as List) {
+      final status = t['status'] as String;
+      final done = status == 'closed' || status == 'in_review';
+      if (status == 'cancelled') continue;
+      // Finished work stays for the day it was finished.
+      if (done && !DateUtils.isSameDay(_local(t['updatedAt']), today)) continue;
+      final day = t['deadlineDate'] == null ? null : _day(t['deadlineDate']);
+      final minutes = _minutes(t['deadlineTime']);
+      final time = minutes < 0 ? '' : ', ${clock(minutes ~/ 60, minutes % 60)}';
+      final isToday = day != null && DateUtils.isSameDay(day, today);
+      final late = t['isOverdue'] == true;
+      to.tasks.add(LiveTask(
+          t['id'] as String, status, (t['allowedTransitions'] as List).contains('closed'),
+          t['title'] as String,
+          t['isSelfAssigned'] == true ? 'Added by you' : 'From ${t['assignerName']}',
+          day == null
+              ? 'No date'
+              : '${late ? 'Was due ' : ''}${isToday ? late ? 'today' : 'Today' : shortDate(day)}$time',
+          late ? TaskGroup.late : isToday ? TaskGroup.today : TaskGroup.later,
+          minutes < 0 ? null : minutes)
+        ..done = done);
+    }
+  }
+
+  Future<void> _meetings() async {
+    for (final m in await api.get('/meetings') as List) {
+      if (m['date'] == null || m['status'] == 'CANCELLED') continue;
+      to.events.add(DayEvent(_day(m['date']), _minutes(m['time']), m['title'] as String,
+          '${m['location'] ?? m['agenda'] ?? 'Meeting'}'));
+    }
+  }
+
+  /// Your own marks, leave left and the last leave you asked for.
+  Future<void> _ownDays(String month) async {
+    final [days, left, asked] = await Future.wait([
+      api.get('/hr/attendance?$month'),
+      api.get('/hr/leave-balance'),
+      api.get('/hr/leave-requests?queue=mine'),
+    ]);
+    to.marks[''] = _marksIn(days as List);
+    to.leaveLeft = (left as List).isEmpty
+        ? null
+        : left.fold<double>(0, (s, b) => s + (b['balance'] as num));
+    final rows = (asked as List).cast<_Row>()
+      ..sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
+    final last = rows
+        .where((l) => !_day(l['endDate']).isBefore(SampleModel.today))
+        .firstOrNull;
+    if (last == null) {
+      model.leaveAsked.remove(model.role);
+      return;
+    }
+    final what = '${_leaveNames[last['leaveType']] ?? 'Leave'} from '
+        '${shortDate(_day(last['startDate']))}';
+    final gm = last['gmApprovalStatus'], hr = last['hrApprovalStatus'];
+    model.leaveAsked[model.role] = gm == 'rejected' || hr == 'rejected'
+        ? '$what was not approved'
+        : hr == 'approved'
+            ? '$what is approved'
+            : gm == 'approved' ? '$what, now with HR' : '$what, waiting for your manager';
+  }
+}
+
+// ---- The server's records behind the app's shapes ----
+
+class LiveLead extends Lead {
+  LiveLead({
+    required this.id,
+    required this.gstin,
+    required this.wants,
+    required this.bookedVisit,
+    required super.customer,
+    required super.contact,
+    required super.place,
+    required super.machine,
+    required super.value,
+    required super.lakh,
+    required super.step,
+    required super.need,
+    required super.next,
+  });
+  final String id;
+  final String? bookedVisit;
+  @override
+  final String? gstin;
+  @override
+  final List<QuoteLine> wants;
+}
+
+class LiveQuote extends Quote {
+  LiveQuote({
+    required this.id,
+    required this.leadId,
+    required this.isFinal,
+    required super.customer,
+    required super.askedBy,
+    required super.asked,
+    required super.lines,
+    required super.site,
+    required super.gstin,
+    required super.pan,
+    required super.late,
+    required super.note,
+    required super.status,
+  });
+  final String id, leadId;
+  final bool isFinal;
+}
+
+class LiveDeal extends Deal {
+  LiveDeal({
+    required this.id,
+    required super.customer,
+    required super.machine,
+    required super.dealership,
+    required super.by,
+    required super.price,
+    required super.step,
+    required super.received,
+    required super.expected,
+    required super.dueText,
+  });
+  final String id;
+}
+
+class LiveTask extends TaskItem {
+  LiveTask(this.id, this.status, this.canClose, super.title, super.from, super.due,
+      super.group, super.minutes);
+  final String id, status;
+  final bool canClose;
+}
+
+class LivePapers extends JoiningPapers {
+  LivePapers(String person, String job, this.ids)
+      : super(person, job, ids.keys.toList());
+  final Map<String, String> ids;
+}
+
+// ---- Codes and dates ----
+
+const _leaveNames = {
+  'cl': 'Casual leave', 'sl': 'Sick leave', 'el': 'Earned leave',
+  'comp_off': 'Comp off', 'lwp': 'Leave without pay',
+};
+const _markCodes = {
+  DayMark.present: 'PP', DayMark.holiday: 'HLD', DayMark.casual: 'CL',
+  DayMark.sick: 'SL', DayMark.earned: 'EL', DayMark.compOff: 'CO',
+  DayMark.unpaid: 'LWP',
+};
+
+String _roleName(String code) => switch (code) {
+      'sales_manager' => 'Sales Manager',
+      'sales_executive' => 'Sales Coordinator',
+      'gm_sales' => 'GM - Sales',
+      'finance_manager' => 'Finance Manager',
+      'finance_executive' => 'Finance Executive',
+      'hr_manager' => 'HR & Admin Manager',
+      'ceo' => 'Managing Director / CEO',
+      _ => code.isEmpty || code == 'null'
+          ? 'Staff'
+          : code[0].toUpperCase() + code.substring(1).replaceAll('_', ' '),
+    };
+
+Map<String, DayMark> _marksIn(List<dynamic> days) => {
+      for (final d in days)
+        for (final m in _markCodes.entries)
+          if (m.value == d['absenceCode']) _iso(_day(d['workDate'])): m.key,
+    };
+
+String _two(num v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+String _month(DateTime d) => '${d.year}-${d.month}';
+String _iso(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
+/// A date with no time, or the day in India of a moment.
+DateTime _day(Object? v) {
+  final text = '$v';
+  return text.length == 10 ? DateTime.parse(text) : DateUtils.dateOnly(_local(v));
+}
+
+DateTime _local(Object? v) =>
+    DateTime.parse('$v').toUtc().add(const Duration(hours: 5, minutes: 30));
+
+/// "Today, 3:40 pm" or "Tue, 29 Dec, 3:40 pm".
+String _when(Object? v) {
+  if (v == null) return 'Time not known';
+  final d = _local(v), time = clock(d.hour, d.minute);
+  final ago = SampleModel.today
+      .difference(DateTime(d.year, d.month, d.day))
+      .inDays;
+  return '${ago == 0 ? 'Today' : ago == 1 ? 'Yesterday' : shortDate(d)}, $time';
+}
+
+/// Minutes after midnight in "4:30 PM", or -1.
+int _minutes(Object? v) {
+  final m = RegExp(r'(\d{1,2})(?::(\d\d))?\s*(am|pm)?', caseSensitive: false)
+      .firstMatch('${v ?? ''}');
+  if (m == null) return -1;
+  final hour = int.parse(m[1]!), half = m[3]?.toLowerCase();
+  return (half == null ? hour : hour % 12 + (half == 'pm' ? 12 : 0)) * 60 +
+      int.parse(m[2] ?? '0');
+}

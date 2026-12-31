@@ -47,7 +47,7 @@ class HomeTab extends StatelessWidget {
               const SizedBox(width: 11),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${greetingFor(now)}, ${role.firstName}',
+                  Text('${greetingFor(now)}, ${model.person.split(' ').first}',
                       style: AppText.section),
                   Text(longDate(now), style: AppText.meta),
                 ]),
@@ -114,25 +114,34 @@ class _Attendance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
-    final mark = model.markOn(0, model.role.person) ?? DayMark.present;
-    final present = mark == DayMark.present;
+    final mark = model.isLive
+        ? model.markOn(0, '')
+        : model.markOn(0, model.role.person) ?? DayMark.present;
+    final present = mark == DayMark.present, left = model.leaveLeft;
     return RowGroup(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
         child: Row(children: [
           Icon(
-              present
+              mark == null
+                  ? Icons.schedule_rounded
+                  : present
                   ? Icons.check_circle_rounded
                   : Icons.beach_access_outlined,
               color: present ? AppColors.green : AppColors.blue, size: 26),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(present ? 'HR marked you present' : 'HR marked: ${mark.label}',
+              Text(
+                  mark == null
+                      ? 'HR has not marked today yet'
+                      : present ? 'HR marked you present' : 'HR marked: ${mark.label}',
                   style: AppText.row),
               Text(
                   model.leaveAsked[model.role] ??
-                      '${SampleModel.leaveLeft} leave days left',
+                      (left == null
+                          ? 'HR has not added your leave yet'
+                          : '${left.toStringAsFixed(left % 1 == 0 ? 0 : 1)} leave days left'),
                   style: AppText.meta),
             ]),
           ),
@@ -181,19 +190,32 @@ class _Today extends StatelessWidget {
     final model = SampleScope.of(context);
     final rows = <(int, Widget)>[
       for (final e in model.eventsOn(SampleModel.today))
-        (e.minutes, EventRow(e)),
+        if (!e.done) (e.minutes, EventRow(e)),
       for (final t in model.tasks)
         if (t.group != TaskGroup.later) (t.minutes ?? 0, _task(context, model, t)),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
-    return RowGroup(indent: 66, children: [for (final r in rows) r.$2]);
+    // What is finished goes below what is still to do.
+    final finished = [
+      for (final e in model.eventsOn(SampleModel.today))
+        if (e.done) EventRow(e),
+    ];
+    if (rows.isEmpty && finished.isEmpty) {
+      return const RowGroup(children: [
+        CompactRow(
+            leading: IconTile(Icons.event_available_outlined, tone: Tone.grey, size: 40),
+            title: 'Nothing planned today',
+            text: 'New visits, meetings and tasks show up here'),
+      ]);
+    }
+    return RowGroup(indent: 66, children: [for (final r in rows) r.$2, ...finished]);
   }
 
   Widget _task(BuildContext context, SampleModel model, TaskItem t) => CompactRow(
-        leading: t.minutes == null
+        leading: t.group == TaskGroup.late
             ? Text('Late',
                 style: AppText.meta.copyWith(
                     color: AppColors.red, fontWeight: FontWeight.w700))
-            : TimeLabel(t.minutes!),
+            : TimeLabel(t.minutes ?? -1),
         title: t.title,
         struck: t.done,
         text: t.from,

@@ -11,13 +11,13 @@ import 'help_page.dart';
 
 /// One customer: what to do next at the top, who to call, then the details.
 class CustomerPage extends StatelessWidget {
-  const CustomerPage({super.key, required this.lead});
-  final Lead lead;
+  const CustomerPage({super.key, required Lead lead}) : _lead = lead;
+  final Lead _lead;
 
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
-    final mine = model.role.visits;
+    final mine = model.role.visits, lead = model.leadNow(_lead);
     final visits = model.events.where((e) => e.lead == lead).toList();
     void soon(String what) => showNote(context, 'In the finished app this $what.');
     return Scaffold(
@@ -85,7 +85,7 @@ class CustomerPage extends StatelessWidget {
                         tone: v.done ? Tone.green : Tone.amber,
                         size: 40),
                     title: '${shortDate(v.day)}, ${v.time}',
-                    text: v.done ? 'Sent to your GM' : 'Booked'),
+                    text: v.done ? v.outcome : 'Booked'),
               ]),
             ],
             const GroupTitle('Details'),

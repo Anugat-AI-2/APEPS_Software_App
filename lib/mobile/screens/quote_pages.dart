@@ -150,7 +150,8 @@ class _QuotePageState extends State<QuotePage> {
   };
   final _scroll = ScrollController();
   final Set<_Part> _open = {};
-  bool _insuranceExtra = false, _pdf = false, _tried = false;
+  bool _insuranceExtra = false, _tried = false;
+  PdfFile? _pdf;
 
   TextEditingController _priceBox(QuoteLine l) =>
       _c(l.price == null ? '' : groupDigits('${l.price}'));
@@ -198,9 +199,9 @@ class _QuotePageState extends State<QuotePage> {
   String? get _wrong => _pricesMissing
       ? 'Enter the price of every machine'
       : _gstError ?? _insuranceError ?? _gstinError ?? _panError ??
-          (!_asking && !_pdf ? 'Add the quotation PDF' : null);
+          (!_asking && _pdf == null ? 'Add the quotation PDF' : null);
 
-  void _done() {
+  Future<void> _done() async {
     if (_wrong != null) {
       setState(() {
         _tried = true;
@@ -214,17 +215,22 @@ class _QuotePageState extends State<QuotePage> {
       return;
     }
     final model = SampleScope.of(context), page = Navigator.of(context);
+    final ok = await saved(
+        context,
+        _asking
+            ? model.quotationAsked(widget.lead!, q)
+            : model.quotationReady(widget.item!, q, _pdf!));
+    if (!ok || !mounted) return;
     page.pop();
-    if (_asking) {
-      model.quotationAsked(widget.lead!, q);
-      showNote(page.context, 'Asked for a quotation for ${q.customer}');
-    } else {
-      model.quotationReady(widget.item!, q);
-      showNote(page.context, '${q.askedBy} can now share it with ${q.customer}');
-    }
+    showNote(
+        page.context,
+        _asking
+            ? 'Asked for a quotation for ${q.customer}'
+            : '${q.askedBy} can now share it with ${q.customer}');
   }
 
   Future<void> _addMachine() async {
+    final prices = SampleScope.of(context).prices;
     final model = await showModalBottomSheet<String>(
       context: context,
       useSafeArea: true,
@@ -235,7 +241,7 @@ class _QuotePageState extends State<QuotePage> {
           const Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text('Which machine?', style: AppText.pageTitle)),
-          for (final m in machinePrices.entries)
+          for (final m in prices.entries)
             CompactRow(
                 leading: const IconTile(Icons.agriculture_rounded, size: 40),
                 title: m.key,
@@ -246,7 +252,7 @@ class _QuotePageState extends State<QuotePage> {
     );
     if (model == null || !mounted) return;
     setState(() {
-      final line = QuoteLine(model, 1, machinePrices[model]);
+      final line = QuoteLine(model, 1, prices[model]);
       q.lines.add(line);
       _prices[line] = _priceBox(line);
     });
@@ -353,17 +359,18 @@ class _QuotePageState extends State<QuotePage> {
             RowGroup(children: [
               CompactRow(
                 leading: IconTile(
-                    _pdf ? Icons.check_rounded : Icons.upload_file_rounded,
-                    tone: _pdf
+                    _pdf != null ? Icons.check_rounded : Icons.upload_file_rounded,
+                    tone: _pdf != null
                         ? Tone.green
                         : _tried ? Tone.red : Tone.amber,
                     size: 40),
-                title: _pdf ? 'Quotation PDF added' : 'Add the quotation PDF',
-                text: _pdf
-                    ? '${q.customer.split(' ').first}-quotation.pdf'
-                    : 'Choose the file from this phone',
-                textColor: !_pdf && _tried ? AppColors.red : null,
-                onTap: () => setState(() => _pdf = !_pdf)),
+                title: _pdf != null ? 'Quotation PDF added' : 'Add the quotation PDF',
+                text: _pdf?.name ?? 'Choose the file from this phone',
+                textColor: _pdf == null && _tried ? AppColors.red : null,
+                onTap: () async {
+                  final file = await SampleScope.of(context).choosePdf(q.customer);
+                  if (file != null && mounted) setState(() => _pdf = file);
+                }),
             ]),
         ],
       );

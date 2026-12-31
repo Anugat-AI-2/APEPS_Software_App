@@ -47,10 +47,13 @@ class _PapersPageState extends State<PapersPage> {
             icon: left > 0 ? null : Icons.check_rounded,
             onPressed: left > 0
                 ? null
-                : () {
+                : () async {
                     final result = back == 0 ? 'All papers approved' : '$back sent back';
-                    SampleScope.of(context).decide(widget.item, back == 0, result);
-                    final page = Navigator.of(context)..pop();
+                    p.said = _said;
+                    final save = SampleScope.of(context)
+                        .decide(widget.item, back == 0, result);
+                    if (!await saved(context, save) || !mounted) return;
+                    final page = Navigator.of(this.context)..pop();
                     showNote(page.context, '${p.person}: ${result.toLowerCase()}');
                   }),
       ],
@@ -85,10 +88,13 @@ class _PapersPageState extends State<PapersPage> {
             size: 40),
         title: paper,
         text: said == null
-            ? 'Added yesterday'
+            ? 'Tap to open'
             : said.isEmpty ? 'Approved' : 'Sent back: ${said.toLowerCase()}',
         textColor: said != null && said.isNotEmpty ? AppColors.red : null,
-        onTap: () => showNote(context, 'In the finished app this opens the $paper.'),
+        onTap: () => saved(
+            context,
+            SampleScope.of(context)
+                .openPaper(widget.item.job! as JoiningPapers, paper)),
         trailing: said != null
             ? TextButton(
                 onPressed: () => setState(() => _said.remove(paper)),

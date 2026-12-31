@@ -20,14 +20,17 @@ import 'widgets.dart';
 import 'work.dart';
 
 class MobileSampleApp extends StatefulWidget {
-  const MobileSampleApp({super.key, this.skipIntro = false});
+  const MobileSampleApp({super.key, this.skipIntro = false, this.model});
+
+  /// Null uses the made-up data.
+  final SampleModel? model;
   final bool skipIntro;
   @override
   State<MobileSampleApp> createState() => _MobileSampleAppState();
 }
 
 class _MobileSampleAppState extends State<MobileSampleApp> {
-  final _model = SampleModel();
+  late final _model = widget.model ?? SampleModel();
   final _notes = GlobalKey<ScaffoldMessengerState>();
   late final _closeNotes = _CloseNotes(_notes);
   late bool _intro = !widget.skipIntro;
@@ -47,6 +50,14 @@ class _MobileSampleAppState extends State<MobileSampleApp> {
           theme: buildMobileTheme(),
           scaffoldMessengerKey: _notes,
           navigatorObservers: [_closeNotes],
+          builder: (context, child) => Stack(children: [
+                child!,
+                if (SampleScope.of(context).busy)
+                  Positioned(
+                      left: 0, right: 0, top: MediaQuery.paddingOf(context).top,
+                      child: const LinearProgressIndicator(
+                          minHeight: 3, color: AppColors.amber)),
+              ]),
           home: _intro
               ? IntroFlow(onDone: () {
                   _model.setTouring(true);
@@ -81,6 +92,7 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
     final role = model.role;
+    if (!model.ready) return const _Waiting();
     return PopScope(
       // Back from any tab goes to Home first, then leaves the app.
       canPop: model.tab == 0,
@@ -91,13 +103,22 @@ class _AppShellState extends State<AppShell> {
         Scaffold(
           extendBody: true,
           body: PageBackground(
-            child: IndexedStack(
+            // Pull down to load again.
+            child: Column(children: [
+              if (model.problem case final wrong?) _Old(wrong),
+              Expanded(child: RefreshIndicator(
+              notificationPredicate: (n) =>
+                  model.isLive && n.metrics.axis == Axis.vertical,
+              onRefresh: model.refresh,
+              child: IndexedStack(
               key: ValueKey(role),
               index: model.tab,
               children: [
                 for (final p in role.bar)
                   p == AppPage.home ? HomeTab(keys: _keys) : samplePage(context, p),
               ]),
+            )),
+            ]),
           ),
           bottomNavigationBar: FloatingBar(
             key: _bar,
@@ -135,6 +156,63 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
       ]),
+    );
+  }
+}
+
+/// Over pages that could not be loaded again.
+class _Old extends StatelessWidget {
+  const _Old(this.why);
+  final String why;
+  @override
+  Widget build(BuildContext context) => Material(
+        color: AppColors.wash,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+            child: Row(children: [
+              const Icon(Icons.cloud_off_rounded, size: 20, color: AppColors.red),
+              const SizedBox(width: 10),
+              Expanded(child: Text(why, style: AppText.meta)),
+              TextButton(
+                  onPressed: SampleScope.of(context).refresh,
+                  child: const Text('Try again')),
+            ]),
+          ),
+        ),
+      );
+}
+
+/// Before the first answer from the server, or when there is none.
+class _Waiting extends StatelessWidget {
+  const _Waiting();
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context), wrong = model.problem;
+    return Scaffold(
+      body: PageBackground(
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const ViewAsStrip(),
+              const Spacer(),
+              if (wrong == null)
+                const Center(child: CircularProgressIndicator())
+              else ...[
+                const Icon(Icons.cloud_off_rounded, size: 56, color: AppColors.inkMuted),
+                const SizedBox(height: 14),
+                Text(wrong, textAlign: TextAlign.center, style: AppText.section),
+                const SizedBox(height: 18),
+                PrimaryButton('Try again',
+                    icon: Icons.refresh_rounded, onPressed: model.refresh),
+              ],
+              const Spacer(),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -23,22 +23,27 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
 
   @override
   Widget build(BuildContext context) {
+    final periods = SampleScope.of(context).numbers;
     final p = periods[_period];
-    final most = p.places.map((x) => x.$2).reduce((a, b) => a > b ? a : b);
+    final most = p.places.fold(0.0, (a, b) => a > b.$2 ? a : b.$2);
+    final names = p.stageNames ?? [for (final s in LeadStep.values) s.label];
     final leads = p.leadsAtStage.first, heat = p.heat.fold(0, (a, b) => a + b);
     return CompactPage(
       title: 'Analytics',
       subtitle: 'All dealerships together',
       onHelp: () => openHelp(context),
       children: [
-        Segments([for (final x in periods) (x.label, 0)],
-            index: _period, onTap: (i) => setState(() => _period = i)),
-        const SizedBox(height: 12),
+        if (periods.length > 1) ...[
+          Segments([for (final x in periods) (x.label, 0)],
+              index: _period, onTap: (i) => setState(() => _period = i)),
+          const SizedBox(height: 12),
+        ],
         AppCard(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Text('Orders won', style: AppText.meta),
-            Text('₹${p.wonCr.toStringAsFixed(1)} Cr', style: AppText.display),
+            Text(periods.length > 1 ? 'Orders won' : 'Orders won so far',
+                style: AppText.meta),
+            Text('₹${p.wonCr.toStringAsFixed(p.wonCr < 1 ? 2 : 1)} Cr', style: AppText.display),
             const SizedBox(height: 10),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _small('${p.winRate}%', 'of leads won'),
@@ -49,23 +54,22 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
         ),
         const GroupTitle('How far leads get'),
         _bars([
-          for (final s in LeadStep.values)
-            (s.label, '${p.leadsAtStage[s.index]}',
-                p.leadsAtStage[s.index] / leads,
-                s.index == 0 ? null
-                    : '${(p.leadsAtStage[s.index] / leads * 100).round()}% of all leads'),
+          for (final (i, name) in names.indexed)
+            (name, '${p.leadsAtStage[i]}', share(p.leadsAtStage[i], leads),
+                i == 0 ? null
+                    : '${(share(p.leadsAtStage[i], leads) * 100).round()}% of all leads'),
         ]),
         const GroupTitle('Won by dealership'),
         _bars([
           for (final (name, won, orders, open, value) in p.places)
-            (name, '₹${won.toStringAsFixed(1)} Cr', won / most,
+            (name, '₹${won.toStringAsFixed(won < 1 ? 2 : 1)} Cr', share(won, most),
                 '$orders orders. $open open leads worth ₹$value Cr'),
         ]),
         const GroupTitle('How interested open leads are'),
         _bars([
           for (final (i, name) in const ['Hot', 'Warm', 'Cold'].indexed)
-            (name, '${p.heat[i]}', p.heat[i] / heat,
-                '${(p.heat[i] / heat * 100).round()}% of open leads'),
+            (name, '${p.heat[i]}', share(p.heat[i], heat),
+                '${(share(p.heat[i], heat) * 100).round()}% of open leads'),
         ]),
         const GroupTitle('Sales Managers'),
         RowGroup(indent: 66, children: [
@@ -78,7 +82,7 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
                 padding: const EdgeInsets.only(right: 4),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text('$won won', style: AppText.row),
-                  Text('${(won / all * 100).round()}%', style: AppText.meta),
+                  Text('${(share(won, all) * 100).round()}%', style: AppText.meta),
                 ]))),
         ]),
         for (final f in SampleScope.of(context).facts)

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
+import 'job_widgets.dart';
 import 'jobs.dart';
 import 'lead_widgets.dart';
 import 'pictures.dart';
@@ -62,12 +63,23 @@ Future<void> _showSheet(BuildContext context, WorkItem item) =>
       ),
     );
 
-void _settle(
-    BuildContext page, BuildContext sheet, WorkItem item, WorkChoice choice) {
-  SampleScope.of(sheet)
-      .decide(item, choice == item.choices.first, choice.result);
+Future<void> _settle(BuildContext page, BuildContext sheet, WorkItem item,
+    WorkChoice choice) async {
+  final yes = choice == item.choices.first, model = SampleScope.of(sheet);
+  var reason = '';
+  if (!yes && item.whyNot.isNotEmpty) {
+    final said = await askReason(sheet,
+        title: 'Why not?',
+        text: 'They will see this.',
+        button: choice.label,
+        reasons: item.whyNot);
+    if (said == null || !sheet.mounted) return;
+    reason = said;
+  }
   Navigator.of(sheet).pop();
-  if (page.mounted) showNote(page, '${item.title}: ${choice.result.toLowerCase()}');
+  final save = model.decide(item, yes, choice.result, reason);
+  if (!page.mounted || !await saved(page, save) || !page.mounted) return;
+  showNote(page, '${item.title}: ${choice.result.toLowerCase()}');
 }
 
 class WorkRow extends StatelessWidget {
@@ -233,11 +245,11 @@ class _LeaveSheet extends StatefulWidget {
 
 class _LeaveSheetState extends State<_LeaveSheet> {
   static const _kinds = ['Casual leave', 'Sick leave', 'Earned leave'];
-  int _kind = 0, _from = 1, _days = 1;
+  static const _reasons = ['Family work', 'Not well', 'Travel', 'Personal work'];
+  int _kind = 0, _from = 1, _days = 1, _why = 0;
 
   @override
   Widget build(BuildContext context) {
-    final from = shortDate(SampleModel.inDays(_from));
     final days = _days == 1 ? '1 day' : '$_days days';
     Widget pick(String title, List<Widget> pills) => Padding(
           padding: const EdgeInsets.only(top: 18),
@@ -251,7 +263,9 @@ class _LeaveSheetState extends State<_LeaveSheet> {
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Text('Apply for leave', style: AppText.pageTitle),
-        const Text('You have ${SampleModel.leaveLeft} days left', style: AppText.body),
+        if (SampleScope.of(context).leaveLeft case final left?)
+          Text('You have ${left.toStringAsFixed(left % 1 == 0 ? 0 : 1)} days left',
+              style: AppText.body),
         pick('What kind?', [
           for (final (i, k) in _kinds.indexed)
             ChoicePill(k, selected: _kind == i, onTap: () => setState(() => _kind = i)),
@@ -265,12 +279,19 @@ class _LeaveSheetState extends State<_LeaveSheet> {
           for (var i = 1; i <= 4; i++)
             ChoicePill('$i', selected: _days == i, onTap: () => setState(() => _days = i)),
         ]),
+        pick('Why?', [
+          for (final (i, r) in _reasons.indexed)
+            ChoicePill(r, selected: _why == i, onTap: () => setState(() => _why = i)),
+        ]),
         const SizedBox(height: 24),
-        PrimaryButton('Ask for $days', icon: Icons.send_rounded, onPressed: () {
+        PrimaryButton('Ask for $days', icon: Icons.send_rounded, onPressed: () async {
           final page = Navigator.of(context).context;
-          SampleScope.of(context).askLeave(_kinds[_kind], from, days);
+          final save = SampleScope.of(context).askLeave(
+              _kinds[_kind], SampleModel.inDays(_from), _days, _reasons[_why]);
           Navigator.of(context).pop();
-          showNote(page, 'Leave request sent to your manager');
+          if (await saved(page, save) && page.mounted) {
+            showNote(page, 'Leave request sent to your manager');
+          }
         }),
       ]),
     );
@@ -289,7 +310,7 @@ Future<void> showViewAs(BuildContext context) => showModalBottomSheet<void>(
             padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('View the app as', style: AppText.pageTitle),
-              Text('Only in these samples. Staff see just their own role.',
+              Text('Only for testing. Staff see just their own role.',
                   style: AppText.body),
             ])),
           for (final r in AppRole.values)
@@ -313,9 +334,17 @@ class RoleAvatar extends StatelessWidget {
   final AppRole role;
   final double size;
   @override
-  Widget build(BuildContext context) => role == AppRole.salesManager
+  Widget build(BuildContext context) => role == AppRole.salesManager &&
+          !SampleScope.of(context).isLive
       ? PersonAvatar(size: size)
-      : ClipOval(child: Monogram(role.person, size: size));
+      : ClipOval(
+          child: Monogram(
+              !SampleScope.of(context).isLive
+                  ? role.person
+                  : role == SampleScope.of(context).role
+                      ? SampleScope.of(context).person
+                      : role.label.replaceAll(RegExp('[^A-Za-z ]'), ' '),
+              size: size));
 }
 
 /// The strip that shows whose app this is.
@@ -334,7 +363,9 @@ class ViewAsStrip extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
               child: Row(children: [
                 Expanded(
-                  child: Text('Sample: ${SampleScope.of(context).role.label}',
+                  child: Text(
+                      '${SampleScope.of(context).isLive ? 'Test server' : 'Sample'}: '
+                      '${SampleScope.of(context).role.label}',
                       style: AppText.meta.copyWith(color: AppColors.amberText))),
                 const SizedBox(width: 8),
                 Text('View as',

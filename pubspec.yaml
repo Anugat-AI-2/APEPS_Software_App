@@ -51,6 +51,10 @@ dependencies:
   in_app_update: ^4.2.3
   package_info_plus: ^8.0.0
   flutter_native_splash: ^2.4.4
+  # The native app: photo and place of a visit, and the quotation PDF.
+  image_picker: ^1.2.0
+  geolocator: ^14.0.0
+  file_picker: ^11.0.0
 
 dev_dependencies:
   flutter_test:

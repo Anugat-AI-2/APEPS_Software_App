@@ -195,6 +195,13 @@ class _StarPainter extends CustomPainter {
       old.color != color || old.gradient != gradient;
 }
 
+/// Waits for a save. When it did not work, says why.
+Future<bool> saved(BuildContext context, Future<String?> work) async {
+  final wrong = await work;
+  if (wrong != null && context.mounted) showNote(context, wrong);
+  return wrong == null;
+}
+
 void showNote(BuildContext context, String text,
     {String? action, VoidCallback? onAction}) {
   ScaffoldMessenger.of(context)

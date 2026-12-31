@@ -35,6 +35,10 @@ class _PaymentsTabState extends State<PaymentsTab> {
     final dues = open.where(due).toList();
     final done = here.where((w) => w.result != null && due(w) == (_part == 1)).toList();
     final list = _part == 0 ? confirm : dues;
+    final bank = SampleScope.of(context)
+        .withBank
+        .where((d) => _place == _all || d.dealership == _place)
+        .toList();
     int sum(Iterable<WorkItem> w) => w.fold(0, (s, x) => s + deal(x).left);
     return CompactPage(
       title: 'Payments',
@@ -69,6 +73,19 @@ class _PaymentsTabState extends State<PaymentsTab> {
           ])
         else
           RowGroup(indent: 66, children: [for (final w in list) WorkRow(w)]),
+        if (_part == 0 && bank.isNotEmpty) ...[
+          const GroupTitle('Paid by a bank'),
+          RowGroup(indent: 66, children: [
+            for (final d in bank)
+              CompactRow(
+                  leading: Monogram(d.customer, size: 40),
+                  title: d.customer,
+                  text: 'The GM checks the bank\'s order. Nothing for you to do',
+                  trailing: Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Text(shortRupees(d.price), style: AppText.row))),
+          ]),
+        ],
         if (done.isNotEmpty) ...[
           const GroupTitle('Done today'),
           RowGroup(indent: 66, children: [for (final w in done) WorkRow(w)]),
@@ -111,25 +128,32 @@ class _DealPageState extends State<DealPage> {
   String? get _referenceError =>
       _reference.text.trim().isEmpty ? 'Copy it from the bank statement' : null;
 
-  void _finish(bool yes, String result, [String reason = '']) {
-    SampleScope.of(context).decide(widget.item, yes, result, reason);
+  Future<void> _finish(bool yes, String result, [String reason = '']) async {
+    final save = SampleScope.of(context).decide(widget.item, yes, result, reason);
+    if (!await saved(context, save) || !mounted) return;
     final page = Navigator.of(context)..pop();
     showNote(page.context, '${d.customer}: ${result.toLowerCase()}');
   }
 
   void _yes() {
-    if (!_takesMoney) return _finish(true, 'Ready to sign');
+    if (!_takesMoney) {
+      _finish(true, 'Ready to sign');
+      return;
+    }
     setState(() => _tried = true);
     if (_amountError != null || _referenceError != null) return;
     final amount = moneyIn(_amount)!;
-    d.received += amount;
-    _finish(true, d.left == 0
+    final left = d.left - amount;
+    d
+      ..arrived = amount
+      ..reference = _reference.text.trim();
+    _finish(true, left == 0
         ? 'Paid in full'
-        : '${shortRupees(amount)} received, ${shortRupees(d.left)} still due');
+        : '${shortRupees(amount)} received, ${shortRupees(left)} still due');
   }
 
   Future<void> _no() async {
-    final waiting = d.step == DealStep.bank || d.step == DealStep.due;
+    final waiting = d.step == DealStep.due;
     final first = d.by.split(' ').first;
     final reason = await askReason(context,
         title: waiting ? 'Not received yet' : 'Send it back to $first',
@@ -157,7 +181,7 @@ class _DealPageState extends State<DealPage> {
               onPressed: _yes),
           OutlinedButton(
               onPressed: _no,
-              child: Text(d.step == DealStep.bank || d.step == DealStep.due
+              child: Text(d.step == DealStep.due
                   ? 'Not received yet'
                   : 'Send it back')),
         ],
@@ -169,8 +193,7 @@ class _DealPageState extends State<DealPage> {
               switch (d.step) {
                 DealStep.advance =>
                   'The customer pays ${shortRupees(d.expected)} to book. Check that it reached the bank.',
-                DealStep.bank =>
-                  'The bank is paying for this machine. The GM has checked the bank\'s order.',
+                DealStep.bank => 'The GM checks the bank\'s order.',
                 DealStep.sign =>
                   '${d.by} has handed this deal over. Check that it is ready to sign.',
                 DealStep.due => '${d.dueText}. ${d.by} is following up.',
@@ -182,11 +205,11 @@ class _DealPageState extends State<DealPage> {
               const Text('Still due', style: AppText.meta),
               Text(shortRupees(d.left), style: AppText.display),
               const SizedBox(height: 8),
-              ProgressLine(value: d.received / d.price, color: AppColors.green),
+              ProgressLine(value: share(d.received, d.price), color: AppColors.green),
               const SizedBox(height: 8),
               SumRow('Received', rupees(d.received)),
               SumRow('Agreed price', rupees(d.price)),
-              SumRow('Machine', d.machine),
+              SumRow('Order', d.machine),
               SumRow('Sold by', d.by),
             ]),
           ),

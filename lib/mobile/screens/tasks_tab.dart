@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../compact.dart';
+import '../jobs.dart';
 import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -32,7 +33,7 @@ class TasksTab extends StatelessWidget {
                 style: AppText.row),
             const SizedBox(height: 8),
             ProgressLine(
-                value: done.length / model.tasks.length,
+                value: share(done.length, model.tasks.length),
                 color: AppColors.green,
                 track: AppColors.wash),
             const SizedBox(height: 7),

@@ -37,7 +37,9 @@ class _AttendanceTabState extends State<AttendanceTab> {
       return showNote(context, 'Save these marks first',
           action: 'Clear', onAction: () => setState(_new.clear));
     }
-    setState(() => _ago += by);
+    if (await saved(context, SampleScope.of(context).openDay(_ago + by)) && mounted) {
+      setState(() => _ago += by);
+    }
   }
 
   Future<void> _choose(Staff s, DayMark? now) async {
@@ -73,9 +75,9 @@ class _AttendanceTabState extends State<AttendanceTab> {
       ),
     );
     if (mark != null && mounted) {
-      setState(() => mark == SampleScope.of(context).markOn(_ago, s.name)
-          ? _new.remove(s.name)
-          : _new[s.name] = mark);
+      setState(() => mark == SampleScope.of(context).markOn(_ago, s.key)
+          ? _new.remove(s.key)
+          : _new[s.key] = mark);
     }
   }
 
@@ -96,9 +98,9 @@ class _AttendanceTabState extends State<AttendanceTab> {
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
-    final day = SampleModel.inDays(-_ago);
+    final day = SampleModel.inDays(-_ago), staff = model.team;
     final off = SampleModel.isDayOff(day);
-    DayMark? markOf(Staff s) => _new[s.name] ?? model.markOn(_ago, s.name);
+    DayMark? markOf(Staff s) => _new[s.key] ?? model.markOn(_ago, s.key);
     final query = _search.text.trim().toLowerCase();
     final shown = staff
         .where((s) => '${s.name} ${s.job} ${s.place}'.toLowerCase().contains(query))
@@ -114,9 +116,12 @@ class _AttendanceTabState extends State<AttendanceTab> {
           : PrimaryButton(
               'Save ${_new.length} ${_new.length == 1 ? 'mark' : 'marks'}',
               icon: Icons.check_rounded,
-              onPressed: () {
+              onPressed: () async {
                 final n = _new.length;
-                model.saveMarks(_ago, _new);
+                if (!await saved(context, model.saveMarks(_ago, {..._new})) ||
+                    !context.mounted) {
+                  return;
+                }
                 setState(_new.clear);
                 showNote(context, n == 1 ? '1 mark saved' : '$n marks saved');
               }),
@@ -144,7 +149,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
                   const Text('Sunday is the weekly off. There is nothing to mark.',
                       textAlign: TextAlign.center, style: AppText.body)
                 else ...[
-                  ProgressLine(value: marked / staff.length, color: AppColors.green),
+                  ProgressLine(value: share(marked, staff.length), color: AppColors.green),
                   const SizedBox(height: 6),
                   Text('$marked of ${staff.length} marked', style: AppText.meta),
                   if (left.isNotEmpty) ...[
@@ -155,7 +160,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
                             foregroundColor: AppColors.ink),
                         onPressed: () => setState(() {
                               for (final s in left) {
-                                _new[s.name] = DayMark.present;
+                                _new[s.key] = DayMark.present;
                               }
                             }),
                         icon: const Icon(Icons.done_all_rounded, size: 20),
@@ -194,7 +199,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
   }
 
   Widget _person(Staff s, DayMark? mark) {
-    final fresh = _new.containsKey(s.name), tone = _tone(mark);
+    final fresh = _new.containsKey(s.key), tone = _tone(mark);
     return CompactRow(
       leading: Monogram(s.name, size: 40),
       title: s.name,

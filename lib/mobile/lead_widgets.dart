@@ -309,11 +309,14 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
             icon: Icons.event_available_outlined,
             onPressed: time == null
                 ? null
-                : () {
-                    final messenger = Navigator.of(context).context;
-                    SampleScope.of(context).bookVisit(widget.lead, day, time);
+                : () async {
+                    final page = Navigator.of(context).context;
+                    final save =
+                        SampleScope.of(context).bookVisit(widget.lead, day, time);
                     Navigator.of(context).pop();
-                    showNote(messenger, 'Visit booked for $when');
+                    if (await saved(page, save) && page.mounted) {
+                      showNote(page, 'Visit booked for $when');
+                    }
                   },
           ),
         ],
@@ -325,17 +328,20 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
 /// Asks the quotation desk to prepare one. Most of it is filled in already.
 /// Starts the quotation form, filled in from what we know about the lead.
 Future<void> showAskQuotation(BuildContext context, Lead lead) {
-  final count = int.parse(lead.machine.split(' ').first);
-  final model = machinePrices.keys
-      .firstWhere((m) => lead.machine.toLowerCase().contains(m.toLowerCase()));
+  final gstin = lead.gstin;
   return Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => QuotePage.ask(
           Quote(
             customer: lead.customer,
-            askedBy: AppRole.salesManager.person,
+            askedBy: SampleScope.of(context).person,
             asked: 'today',
             site: lead.place,
-            lines: [QuoteLine(model, count, lead.lakh * 100000 ~/ count)]),
+            gstin: gstin ?? sampleGstin,
+            // The PAN is inside the GST number.
+            pan: gstin == null || gstin.length != 15
+                ? samplePan
+                : gstin.substring(2, 12),
+            lines: lead.wants),
           lead: lead)));
 }
 
@@ -360,12 +366,14 @@ Future<void> showShareQuotation(BuildContext context, Lead lead) =>
               FactRow('With tax', rupees(q.total)),
             const SizedBox(height: 18),
             PrimaryButton(
-              'Share on WhatsApp',
+              SampleScope.of(sheet).isLive ? 'Mark as shared' : 'Share on WhatsApp',
               icon: Icons.share_outlined,
-              onPressed: () {
-                SampleScope.of(sheet).quotationShared(lead);
+              onPressed: () async {
+                final save = SampleScope.of(sheet).quotationShared(lead);
                 Navigator.of(sheet).pop();
-                showNote(context, 'Quotation shared with ${lead.contact}');
+                if (await saved(context, save) && context.mounted) {
+                  showNote(context, 'Quotation shared with ${lead.contact}');
+                }
               },
             ),
             const SizedBox(height: 4),
@@ -398,7 +406,9 @@ class TimeLabel extends StatelessWidget {
   final int minutes;
   @override
   Widget build(BuildContext context) {
-    final [hour, half] = clock(minutes ~/ 60, minutes % 60).split(' ');
+    final [hour, half] = minutes < 0
+        ? ['Any', 'time']
+        : clock(minutes ~/ 60, minutes % 60).split(' ');
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(hour, style: AppText.row),
       Text(half, style: AppText.meta),
@@ -418,7 +428,7 @@ class EventRow extends StatelessWidget {
     return CompactRow(
       leading: TimeLabel(event.minutes),
       title: event.title,
-      text: event.done ? 'Sent to your GM' : event.detail,
+      text: event.done ? event.outcome : event.detail,
       onTap: lead == null ? null : () => openCustomer(context, lead),
       trailing: event.done
           ? mark(Icons.check_circle_rounded, AppColors.green)
