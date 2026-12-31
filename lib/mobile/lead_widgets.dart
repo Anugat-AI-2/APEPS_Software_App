@@ -4,6 +4,7 @@ import 'app.dart';
 import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
+import 'job_widgets.dart';
 import 'jobs.dart';
 import 'kit.dart';
 import 'roles.dart';
@@ -227,9 +228,11 @@ class _MiniSteps extends StatelessWidget {
 /// A tappable choice that is clearly on or off.
 class ChoicePill extends StatelessWidget {
   const ChoicePill(this.label,
-      {super.key, required this.selected, required this.onTap});
+      {super.key, required this.selected, required this.onTap, this.opens = false});
   final String label;
-  final bool selected;
+
+  /// [opens] adds an arrow: it shows choices instead of being one.
+  final bool selected, opens;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Semantics(
@@ -249,10 +252,16 @@ class ChoicePill extends StatelessWidget {
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: Text(label,
-                      style: AppText.button.copyWith(
-                          fontSize: 13.5,
-                          color: selected ? Colors.white : AppColors.ink)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(label,
+                          style: AppText.button.copyWith(
+                              fontSize: 13.5,
+                              color: selected ? Colors.white : AppColors.ink))),
+                    if (opens)
+                      Icon(Icons.expand_more_rounded, size: 18,
+                          color: selected ? Colors.white : AppColors.inkMuted),
+                  ]),
                 ),
               ),
             ),
@@ -278,18 +287,29 @@ class _BookVisitSheet extends StatefulWidget {
 
 class _BookVisitSheetState extends State<_BookVisitSheet> {
   static const _times = [10 * 60, 11 * 60 + 30, 14 * 60, 15 * 60 + 30, 17 * 60];
-  int _day = 1;
+  final _title = TextEditingController(), _agenda = TextEditingController(),
+      _note = TextEditingController();
+  DateTime _day = SampleModel.inDays(1);
   int? _time;
+  bool _more = false;
+
+  @override
+  void dispose() {
+    for (final c in [_title, _agenda, _note]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final time = _time;
-    final day = SampleModel.inDays(_day);
     final when = time == null
         ? null
-        : '${shortDate(day)}, ${clock(time ~/ 60, time % 60)}';
+        : '${shortDate(_day)}, ${clock(time ~/ 60, time % 60)}';
+    final soon = [for (var i = 1; i <= 5; i++) SampleModel.inDays(i)];
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -302,9 +322,14 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
           const Text('Which day?', style: AppText.title),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (var i = 1; i <= 5; i++)
-              ChoicePill(i == 1 ? 'Tomorrow' : shortDate(SampleModel.inDays(i)),
-                  selected: _day == i, onTap: () => setState(() => _day = i)),
+            for (final (i, d) in soon.indexed)
+              ChoicePill(i == 0 ? 'Tomorrow' : shortDate(d),
+                  selected: _day == d, onTap: () => setState(() => _day = d)),
+            ChoicePill(soon.contains(_day) ? 'Another day' : shortDate(_day),
+                opens: true, selected: !soon.contains(_day), onTap: () async {
+              final d = await pickDay(context, now: _day);
+              if (d != null && mounted) setState(() => _day = d);
+            }),
           ]),
           const SizedBox(height: 20),
           const Text('What time?', style: AppText.title),
@@ -313,8 +338,29 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
             for (final t in _times)
               ChoicePill(clock(t ~/ 60, t % 60),
                   selected: _time == t, onTap: () => setState(() => _time = t)),
+            ChoicePill(
+                time == null || _times.contains(time)
+                    ? 'Another time' : clock(time ~/ 60, time % 60),
+                opens: true, selected: time != null && !_times.contains(time), onTap: () async {
+              final t = await pickMinutes(context);
+              if (t != null && mounted) setState(() => _time = t);
+            }),
           ]),
-          const SizedBox(height: 24),
+          const SizedBox(height: 14),
+          if (_more) ...[
+            const SizedBox(height: 6),
+            LabelField('What is the visit for?', _title, hint: 'Show the new mixer'),
+            LabelField('What will you talk about?', _agenda, hint: 'Price and delivery'),
+            LabelField('Note for the team', _note, lines: 2),
+          ] else
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                  onPressed: () => setState(() => _more = true),
+                  icon: const Icon(Icons.edit_note_rounded),
+                  label: const Text('Add a title, plan or note')),
+            ),
+          const SizedBox(height: 10),
           PrimaryButton(
             when == null ? 'Choose a time' : 'Book $when',
             icon: Icons.event_available_outlined,
@@ -322,8 +368,11 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
                 ? null
                 : () async {
                     final page = Navigator.of(context).context;
-                    final save =
-                        SampleScope.of(context).bookVisit(widget.lead, day, time);
+                    final save = SampleScope.of(context).bookVisit(widget.lead, _day, time,
+                        about: [
+                          for (final c in [_title, _agenda, _note])
+                            if (c.text.trim().isNotEmpty) c.text.trim(),
+                        ].join('. '));
                     Navigator.of(context).pop();
                     if (await saved(page, save) && page.mounted) {
                       showNote(page, 'Visit booked for $when');
@@ -334,6 +383,106 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
       ),
     );
   }
+}
+
+/// The machines somebody may buy: tap one, then say how many and what they
+/// would pay for it.
+class Wishes {
+  Wishes(Iterable<(String, int, int?)> start) {
+    for (final (name, count, price) in start) {
+      add(name, count, price);
+    }
+  }
+  final counts = <String, int>{};
+  final prices = <String, TextEditingController>{};
+
+  void add(String name, [int count = 1, int? price]) {
+    counts[name] = count;
+    // What was typed stays when a machine is taken out and put back.
+    prices[name] ??= TextEditingController(text: price == null ? '' : groupDigits('$price'));
+  }
+
+  void remove(String name) => counts.remove(name);
+
+  /// By name: how many, and the price of one when it was written down.
+  Map<String, (int, int?)> get all => {
+        for (final e in counts.entries)
+          e.key: (e.value, switch (moneyIn(prices[e.key]!)) { null || 0 => null, final n => n }),
+      };
+
+  /// "2 Drill rig at ₹30 lakh"
+  static String say(String name, (int, int?) w) => [
+        if (w.$1 > 1) '${w.$1}', name, if (w.$2 != null) 'at ${shortRupees(w.$2!)}',
+      ].join(' ');
+
+  void dispose() {
+    for (final c in prices.values) {
+      c.dispose();
+    }
+  }
+}
+
+class WishesField extends StatelessWidget {
+  const WishesField(this.wishes, {super.key, required this.onChanged});
+  final Wishes wishes;
+  final VoidCallback onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context), w = wishes;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final m in {...model.machineNames, ...w.counts.keys})
+          ChoicePill(m, selected: w.counts.containsKey(m), onTap: () {
+            w.counts.containsKey(m) ? w.remove(m) : w.add(m);
+            onChanged();
+          }),
+      ]),
+      for (final m in w.counts.keys) ...[
+        const SizedBox(height: 10),
+        AppCard(
+          padding: const EdgeInsets.fromLTRB(14, 6, 6, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(child: Text(m, style: AppText.row)),
+              CountStep(w.counts[m]!, name: m, onChanged: (n) {
+                n == 0 ? w.remove(m) : w.counts[m] = n;
+                onChanged();
+              }),
+            ]),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: LabelField('Price they expect for one (optional)', w.prices[m]!,
+                  money: true, onChanged: onChanged,
+                  help: model.prices[m] == null
+                      ? null : 'Our price is ${shortRupees(model.prices[m]!)}.'),
+            ),
+          ]),
+        ),
+      ],
+    ]);
+  }
+}
+
+/// Minus, a number, plus.
+class CountStep extends StatelessWidget {
+  const CountStep(this.count, {super.key, required this.name, required this.onChanged});
+  final int count;
+  final String name;
+  final ValueChanged<int> onChanged;
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        if (count > 0) ...[
+          IconButton(
+              tooltip: 'One less $name',
+              onPressed: () => onChanged(count - 1),
+              icon: const Icon(Icons.remove_circle_outline_rounded)),
+          Text('$count', style: AppText.section),
+        ],
+        IconButton(
+            tooltip: 'Add $name',
+            onPressed: () => onChanged(count + 1),
+            icon: const Icon(Icons.add_circle_rounded, color: AppColors.black)),
+      ]);
 }
 
 /// Asks the quotation desk to prepare one. Most of it is filled in already.

@@ -23,6 +23,9 @@ class Api implements Store {
   /// The dealership being worked in, for people who have more than one.
   String? unit;
 
+  /// The test account a tester looks through. The server refuses anybody else.
+  String? actAs;
+
   /// Set when people really sign in: a fresh proof of who they are.
   Future<Map<String, String>> Function()? proof;
 
@@ -47,6 +50,7 @@ class Api implements Store {
       ..headers.addAll({
         ...proof == null ? signIn : await proof!(),
         'x-unit-id': ?unit,
+        'x-act-as': ?actAs,
       });
     if (body != null) {
       ask

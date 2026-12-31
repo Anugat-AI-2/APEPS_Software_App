@@ -6,6 +6,7 @@ import 'components.dart';
 import 'dates.dart';
 import 'job_widgets.dart';
 import 'jobs.dart';
+import 'kit.dart';
 import 'lead_widgets.dart';
 import 'pictures.dart';
 import 'roles.dart';
@@ -463,7 +464,10 @@ class RoleAvatar extends StatelessWidget {
 class ViewAsStrip extends StatelessWidget {
   const ViewAsStrip({super.key});
   @override
-  Widget build(BuildContext context) => !SampleScope.of(context).canViewAs
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    if (model.testRoom case final room?) return _TestStrip(room);
+    return !model.canViewAs
       ? const SizedBox.shrink()
       : Padding(
         padding: const EdgeInsets.only(bottom: 10),
@@ -492,4 +496,76 @@ class ViewAsStrip extends StatelessWidget {
           ),
         ),
       );
+  }
+}
+
+/// Only for the company's own test accounts: they see made-up data, and some
+/// may look through another test account's eyes.
+class _TestStrip extends StatelessWidget {
+  const _TestStrip(this.room);
+  final TestRoom room;
+
+  Future<void> _switch(BuildContext context) async {
+    final model = SampleScope.of(context);
+    final List<Json> people;
+    try {
+      people = rowsOf(await model.store.get('/test-env/switch-targets'));
+    } on ApiProblem catch (e) {
+      if (context.mounted) showNote(context, e.text);
+      return;
+    }
+    if (!context.mounted) return;
+    final who = await pickOne(context, 'View the app as', [
+      for (final p in people)
+        if ('${p['id']}' != model.personId)
+          Choice('${p['id']}', '${p['name']}',
+              [textOf(p['roleLabel']), textOf(p['unitName'])].where((t) => t.isNotEmpty).join(', ')),
+    ]);
+    if (who == null) return;
+    final wrong = await model.switchTo(who.value);
+    if (wrong != null && context.mounted) showNote(context, wrong);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    Widget action(String text, VoidCallback onTap) => TextButton(
+        style: TextButton.styleFrom(
+            foregroundColor: AppColors.amberText,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(44, 44)),
+        onPressed: onTap,
+        child: Text(text, style: AppText.meta.copyWith(
+            color: AppColors.amberText, fontWeight: FontWeight.w700)));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: AppColors.amberSoft,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            // Goes to a second line when the letters are large.
+            child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                runAlignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                      room.actingFor == null
+                          ? 'Test: made-up data'
+                          : 'Test: as ${model.person}',
+                      style: AppText.meta.copyWith(color: AppColors.amberText)),
+                  if (room.maySwitch || room.actingFor != null)
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (room.actingFor != null) action('Back to me', () => model.backToMe()),
+                      if (room.maySwitch) action('View as', () => _switch(context)),
+                    ]),
+                ]),
+          ),
+        ),
+      ),
+    );
+  }
 }

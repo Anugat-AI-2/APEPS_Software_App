@@ -14,6 +14,7 @@ import '../widgets.dart';
 import 'deal_pages.dart';
 import 'help_page.dart';
 import 'lead_form_page.dart';
+import 'log_visit_page.dart';
 
 /// One customer: what to do next at the top, who to call, then the details.
 class CustomerPage extends StatelessWidget {
@@ -25,7 +26,7 @@ class CustomerPage extends StatelessWidget {
     final model = SampleScope.of(context);
     final mine = model.role.visits, lead = model.leadNow(_lead);
     final visits = model.events.where((e) => e.lead == lead).toList();
-    final unfinished = lead.step != LeadStep.won;
+    final unfinished = lead.step != LeadStep.won && !lead.lost;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.canvas,
@@ -78,7 +79,7 @@ class CustomerPage extends StatelessWidget {
                   onTap: () => messagePerson(context, lead.contact, lead.phone)),
               RoundAction(Icons.directions_rounded, 'Directions',
                   onTap: () => showTheWay(context, lead.mapPlace)),
-              if (mine) RoundAction(Icons.event_rounded, 'Book visit',
+              if (mine && !lead.lost) RoundAction(Icons.event_rounded, 'Book visit',
                   onTap: () => showBookVisit(context, lead)),
             ]),
             if (visits.isNotEmpty) ...[
@@ -91,8 +92,12 @@ class CustomerPage extends StatelessWidget {
                         tone: v.done ? Tone.green : Tone.amber,
                         size: 40),
                     title: '${shortDate(v.day)}, ${v.time}',
-                    text: v.done ? v.outcome : 'Booked',
-                    trailing: v.done || !mine || lead.bookedVisit == null
+                    text: v.done ? v.outcome : v.note.isEmpty ? 'Booked' : 'Booked. ${v.note}',
+                    trailing: v.report != null && mine
+                        ? TextButton(
+                            onPressed: () => open(context, VisitReportPage(lead, v.report!)),
+                            child: const Text('Correct'))
+                        : v.done || !mine || lead.bookedVisit == null
                         ? null
                         : TextButton(
                             onPressed: () => cancelVisit(context, lead),
@@ -101,10 +106,12 @@ class CustomerPage extends StatelessWidget {
             ],
             const GroupTitle('Details'),
             FactGrid([
+              if (lead.about.isNotEmpty) ('They need', lead.about),
               ('Speak to', lead.contact),
               ('Place', lead.place),
               ('Machine', lead.machine),
               ('Value', lead.value),
+              if (lead.addedBy.isNotEmpty) ('Added by', lead.addedBy),
             ]),
             const GroupTitle('More'),
             RowGroup(indent: 66, children: [

@@ -33,6 +33,9 @@ enum LeadNeed {
   bankOrder, nothing
 }
 
+/// Shown where a lead has no name to ask for.
+const noContact = 'No contact yet';
+
 class Lead {
   Lead({
     required this.customer,
@@ -66,6 +69,21 @@ class Lead {
   /// Who works on it. Null in the samples.
   String? get owner => null;
   final String customer, contact, place, machine, value;
+
+  /// What they asked for, in their own words.
+  String about = '';
+
+  /// Closed without an order. [next] says why.
+  bool lost = false;
+
+  /// Who added it. The samples have one Sales Manager.
+  String addedBy = AppRole.salesManager.person;
+
+  /// How it came to us, by the names the lead list filters on.
+  Set<String> cameFrom = const {'Added by the team'};
+  static const waysIn = [
+    'From the CEO', 'From a tender', 'Added by the team', 'Not given out yet',
+  ];
 
   /// The same value in lakh, for adding up.
   final int lakh;
@@ -155,13 +173,31 @@ class VisitPhoto {
   final double latitude, longitude, accuracy;
 }
 
+/// Made-up company data on the real server, for the people who test.
+class TestRoom {
+  const TestRoom({required this.maySwitch, required this.actingFor});
+
+  /// Some testers may look through anybody's eyes, others only their own.
+  final bool maySwitch;
+
+  /// Who is really signed in, while they look through somebody else's eyes.
+  final String? actingFor;
+}
+
 class VisitReport {
   const VisitReport({required this.photo, required this.met, required this.result,
-      required this.interest, required this.machines, required this.note, this.nextVisit});
+      required this.interest, required this.machines, required this.note, this.nextVisit,
+      this.phone = '', this.site = '', this.wishes = const {}});
   final VisitPhoto photo;
   final String met, result, interest, note;
   final Set<String> machines;
   final DateTime? nextVisit;
+
+  /// The number of the person they met, and the name of the site.
+  final String phone, site;
+
+  /// How many of each machine, and what they would pay for one.
+  final Map<String, (int, int?)> wishes;
 }
 
 class PdfFile {
@@ -228,6 +264,12 @@ class DayEvent {
 
   /// What became of a visit that was made.
   String outcome = 'Sent to your GM';
+
+  /// What the visit is for, as it was written when it was booked.
+  String note = '';
+
+  /// The report of a visit that nobody has checked yet: it can be corrected.
+  Map<String, dynamic>? report;
 
   String get time => minutes < 0 ? 'any time' : clock(minutes ~/ 60, minutes % 60);
 }
@@ -302,6 +344,11 @@ class SampleModel extends ChangeNotifier {
   final _accounts = SampleAccounts();
   bool get canViewAs => true;
 
+  /// Set while a test account of the company is signed in.
+  TestRoom? get testRoom => null;
+  Future<String?> switchTo(String id) async => null;
+  Future<void> backToMe() async {}
+
   /// Signed in, but the administrator has given no role yet.
   bool get waitsForRole => false;
 
@@ -356,6 +403,14 @@ class SampleModel extends ChangeNotifier {
   List<Period> get numbers => periods;
   List<String> get machineNames => prices.keys.toList();
 
+  /// How a visit's report names the machines, for the server.
+  Map<String, dynamic> machinesSaid(Map<String, (int, int?)> wishes) => {
+        'machineInterests': [
+          for (final w in wishes.entries)
+            {'modelId': w.key, 'quantity': w.value.$1, 'expectedPrice': w.value.$2},
+        ],
+      };
+
   /// Nothing can be shown before the first load.
   bool get ready => true;
   bool get busy => false;
@@ -392,7 +447,7 @@ class SampleModel extends ChangeNotifier {
 
   /// Also by the name it had before.
   Lead leadCalled(String id) =>
-      leads.where((l) => l.id == id).firstOrNull ??
+      [...leads, ...lostLeads].where((l) => l.id == id).firstOrNull ??
       _changed.entries.firstWhere((e) => e.key.id == id).value;
 
   /// The samples' own way to keep a corrected lead.
@@ -410,6 +465,9 @@ class SampleModel extends ChangeNotifier {
         value: cr == null ? old.value : shortRupees(cr * 1e7),
         lakh: cr == null ? old.lakh : (cr * 100).round(),
         step: old.step, need: old.need, next: old.next, visitTime: old.visitTime);
+    now
+      ..addedBy = old.addedBy
+      ..about = to['title'] == null || to['title'] == now.customer ? old.about : '${to['title']}';
     leads[leads.indexOf(old)] = now;
     _changed.updateAll((_, l) => l == old ? now : l);
     _changed[old] = now;
@@ -484,6 +542,9 @@ class SampleModel extends ChangeNotifier {
       value: '₹2.40 Cr', lakh: 240, step: LeadStep.finance, need: LeadNeed.nothing,
       next: 'Waiting for the GM to check the bank\'s order'),
   ];
+
+  /// Kept apart, so they are never counted as open business.
+  final List<Lead> lostLeads = [];
 
   List<TaskItem> get tasks => _tasks[role] ??= [];
   List<DayEvent> get events => _events[role] ??= [];
@@ -657,9 +718,9 @@ class SampleModel extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> bookVisit(Lead l, DateTime day, int minutes) async {
+  Future<String?> bookVisit(Lead l, DateTime day, int minutes, {String about = ''}) async {
     final event =
-        DayEvent(day, minutes, 'Visit ${l.customer}', l.place, lead: l);
+        DayEvent(day, minutes, 'Visit ${l.customer}', l.place, lead: l)..note = about;
     events.add(event);
     l
       ..need = LeadNeed.nothing
@@ -776,6 +837,10 @@ class SampleModel extends ChangeNotifier {
 
   Future<String?> loseLead(Lead l, String why) async {
     leads.remove(l);
+    lostLeads.add(l
+      ..lost = true
+      ..need = LeadNeed.nothing
+      ..next = 'Lost: $why');
     notifyListeners();
     return null;
   }

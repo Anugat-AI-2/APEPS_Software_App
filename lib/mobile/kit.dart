@@ -5,6 +5,7 @@ import 'compact.dart';
 import 'components.dart';
 import 'job_widgets.dart';
 import 'dates.dart';
+import 'lead_widgets.dart';
 import 'sample_data.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -376,19 +377,100 @@ class SearchField extends StatelessWidget {
           InputDecoration(hintText: hint, prefixIcon: const Icon(Icons.search_rounded)));
 }
 
-Future<DateTime?> pickDay(BuildContext context, {DateTime? now, int days = 365}) =>
+/// [back] is for something that already happened, such as an old order.
+Future<DateTime?> pickDay(BuildContext context,
+        {DateTime? now, int days = 365, bool back = false}) =>
     showDatePicker(
         context: context,
         initialDate: now ?? SampleModel.today,
-        firstDate: SampleModel.today,
-        lastDate: SampleModel.inDays(days));
+        firstDate: back ? DateTime(1990) : SampleModel.today,
+        lastDate: back ? SampleModel.today : SampleModel.inDays(days));
+
+/// Minutes after midnight.
+Future<int?> pickMinutes(BuildContext context) async {
+  final t = await showTimePicker(
+      context: context, initialTime: const TimeOfDay(hour: 11, minute: 0));
+  return t == null ? null : t.hour * 60 + t.minute;
+}
 
 /// "4:30 PM", as the server keeps times.
 Future<String?> pickTime(BuildContext context) async {
-  final t = await showTimePicker(
-      context: context, initialTime: const TimeOfDay(hour: 11, minute: 0));
-  return t == null ? null : clock(t.hour, t.minute).toUpperCase();
+  final t = await pickMinutes(context);
+  return t == null ? null : clock(t ~/ 60, t % 60).toUpperCase();
 }
+
+/// One way to make a list shorter, such as the district. [of] says where a
+/// row belongs; it may belong to several places, or to none.
+class Sieve<T> {
+  const Sieve(this.name, this.of, {this.order = const []});
+  final String name;
+  final Iterable<String> Function(T) of;
+
+  /// The answers from first to last. Without it they go by the alphabet.
+  final List<String> order;
+}
+
+/// A row of small buttons above a list. Each one opens its choices.
+class Sieves<T> extends StatelessWidget {
+  const Sieves(this.rows, this.by, {super.key, required this.picked, required this.onChanged});
+  final List<T> rows;
+  final List<Sieve<T>> by;
+
+  /// What was chosen, by the name of the sieve. This widget changes it.
+  final Map<String, String> picked;
+  final VoidCallback onChanged;
+
+  static bool lets<T>(T row, List<Sieve<T>> by, Map<String, String> picked) =>
+      by.every((s) => picked[s.name] == null || s.of(row).contains(picked[s.name]));
+
+  Future<void> _ask(BuildContext context, Sieve<T> s) async {
+    final counts = <String, int>{};
+    for (final r in rows) {
+      for (final v in s.of(r).toSet()) {
+        if (v.isNotEmpty) counts[v] = (counts[v] ?? 0) + 1;
+      }
+    }
+    final names = s.order.isEmpty
+        ? (counts.keys.toList()..sort())
+        : [for (final v in s.order) if (counts.containsKey(v)) v];
+    final now = await pickOne(context, s.name, [
+      const Choice('', 'Show all', '', Icons.done_all_rounded),
+      for (final v in names)
+        Choice(v, v, '${counts[v]}', picked[s.name] == v
+            ? Icons.check_circle_rounded : Icons.filter_list_rounded),
+    ]);
+    if (now == null) return;
+    now.value.isEmpty ? picked.remove(s.name) : picked[s.name] = now.value;
+    onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        child: Row(children: [
+          for (final (i, s) in by.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            ChoicePill(picked[s.name] ?? s.name,
+                opens: true, selected: picked[s.name] != null, onTap: () => _ask(context, s)),
+          ],
+          if (picked.isNotEmpty)
+            TextButton(
+                onPressed: () {
+                  picked.clear();
+                  onChanged();
+                },
+                child: const Text('Clear')),
+        ]),
+      );
+}
+
+/// The same steps as on the website.
+const moneySteps = [
+  'Under ₹25 lakh', '₹25 lakh to ₹1 Cr', '₹1 Cr to ₹5 Cr', 'Over ₹5 Cr', 'No value yet',
+];
+String moneyStep(num rupees) => moneySteps[rupees <= 0 ? 4
+    : rupees < 2500000 ? 0 : rupees < 10000000 ? 1 : rupees < 50000000 ? 2 : 3];
 
 const _monthNames = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',

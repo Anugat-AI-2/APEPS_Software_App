@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../compact.dart';
@@ -5,6 +7,7 @@ import '../components.dart';
 import '../job_widgets.dart';
 import '../jobs.dart';
 import '../kit.dart';
+import '../lead_widgets.dart';
 import '../place_field.dart';
 import '../sample_data.dart';
 import '../store.dart';
@@ -72,7 +75,13 @@ class _AddLeadPageState extends State<AddLeadPage> {
   final _name = TextEditingController(), _person = TextEditingController(),
       _phone = TextEditingController(), _gst = TextEditingController(),
       _address = TextEditingController(), _town = TextEditingController(),
-      _pin = TextEditingController(), _value = TextEditingController();
+      _pin = TextEditingController(), _value = TextEditingController(),
+      _need = TextEditingController(), _area = TextEditingController(),
+      _landmark = TextEditingController();
+
+  /// Set when they bought from us before: how many machines.
+  int? _bought;
+  Timer? _asking;
   final Map<String, int> _machines = {};
   String? _district;
   SitePlace? _place;
@@ -88,6 +97,7 @@ class _AddLeadPageState extends State<AddLeadPage> {
     for (final (box, key) in _words) {
       box.text = textOf(old[key]);
     }
+    if (old['title'] != old['customerName']) _need.text = textOf(old['title']);
     final worth = (numOf(old['estimatedValue']) * 1e7).round();
     if (worth > 0) _value.text = groupDigits('$worth');
     _district = old['district'] as String?;
@@ -97,7 +107,8 @@ class _AddLeadPageState extends State<AddLeadPage> {
 
   List<(TextEditingController, String)> get _words => [
         (_name, 'customerName'), (_person, 'contactPerson'), (_phone, 'contactNo'),
-        (_address, 'addressLine'), (_town, 'town'), (_pin, 'pincode'),
+        (_address, 'addressLine'), (_area, 'area'), (_landmark, 'landmark'),
+        (_town, 'town'), (_pin, 'pincode'),
       ];
 
   /// The machines as they were, by name.
@@ -115,10 +126,31 @@ class _AddLeadPageState extends State<AddLeadPage> {
 
   @override
   void dispose() {
-    for (final c in [_name, _person, _phone, _gst, _address, _town, _pin, _value]) {
+    _asking?.cancel();
+    for (final c in [_name, _person, _phone, _gst, _address, _town, _pin, _value,
+        _need, _area, _landmark]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Asks the server once the typing stops. No answer is no reason to stop.
+  void _nameTyped() {
+    setState(() => _bought = null);
+    _asking?.cancel();
+    final name = _name.text.trim();
+    if (_old != null || name.length < 3) return;
+    _asking = Timer(const Duration(milliseconds: 500), () async {
+      try {
+        final said = await SampleScope.of(context).store
+            .get('/sales/leads/classify?name=${Uri.encodeQueryComponent(name)}') as Json;
+        if (mounted && name == _name.text.trim() && said['kind'] == 'existing') {
+          setState(() => _bought = numOf(said['purchases']).toInt());
+        }
+      } on ApiProblem {
+        // The lead can be saved without it.
+      }
+    });
   }
 
   String? _wrong(bool bad, String text) => _tried && bad ? text : null;
@@ -142,12 +174,13 @@ class _AddLeadPageState extends State<AddLeadPage> {
         _machines.entries.fold<int>(0, (s, m) => s + m.value * (list[m.key] ?? 0));
     await send(context, close: true, done: '${_name.text.trim()} is added',
         (s) => s.post('/sales/leads', {
-              'title': _name.text.trim(),
+              'title': _need.text.trim().isEmpty ? _name.text.trim() : _need.text.trim(),
               'customerName': _name.text.trim(),
               'contactPerson': _person.text.trim(),
               'contactNo': _phone.text.replaceAll(RegExp(r'\D'), ''),
               'gstin': _gst.text,
-              'addressLine': _address.text.trim().isEmpty ? null : _address.text.trim(),
+              for (final (box, key) in [(_address, 'addressLine'), (_area, 'area'), (_landmark, 'landmark')])
+                if (box.text.trim().isNotEmpty) key: box.text.trim(),
               'town': _town.text.trim(),
               'district': _district,
               'pincode': _pin.text,
@@ -171,9 +204,8 @@ class _AddLeadPageState extends State<AddLeadPage> {
         if (box.text.trim() != textOf(old[key]))
           key: key == 'contactNo' ? box.text.replaceAll(RegExp(r'\D'), '') : box.text.trim(),
     };
-    if (now['customerName'] != null && old['title'] == old['customerName']) {
-      now['title'] = now['customerName'];
-    }
+    final need = _need.text.trim().isEmpty ? _name.text.trim() : _need.text.trim();
+    if (need != textOf(old['title'])) now['title'] = need;
     if (_district != old['district']) now['district'] = _district;
     if (_place case final p?) {
       now['latitude'] = p.latitude;
@@ -233,8 +265,19 @@ class _AddLeadPageState extends State<AddLeadPage> {
       ],
       children: [
         const GroupTitle('Customer'),
-        LabelField('Company name', _name, onChanged: again,
+        LabelField('Company name', _name, onChanged: _nameTyped,
             error: _wrong(_name.text.trim().isEmpty, 'Write the company name.')),
+        if (_old == null && model.leads.any((l) =>
+            l.step != LeadStep.won &&
+            l.customer.toLowerCase() == _name.text.trim().toLowerCase()))
+          const Notice(Icons.info_outline_rounded,
+              'They already have an open lead. Add one more only for a new order.',
+              tone: Tone.amber)
+        else if (_bought case final n?)
+          Notice(Icons.verified_rounded,
+              n > 0 ? 'They already bought $n ${n == 1 ? 'machine' : 'machines'} from us.'
+                  : 'They are already our customer.',
+              tone: Tone.green),
         LabelField('Who do you speak to?', _person, onChanged: again,
             error: _wrong(_person.text.trim().isEmpty, 'Write a name.')),
         LabelField('Phone number', _phone, number: true, onChanged: again,
@@ -262,6 +305,8 @@ class _AddLeadPageState extends State<AddLeadPage> {
               });
             }),
         LabelField('Building or street (optional)', _address),
+        LabelField('Area (optional)', _area),
+        LabelField('Landmark (optional)', _landmark, hint: 'Near the bus stand'),
         LabelField('Town or village', _town, onChanged: again,
             error: _wrong(_needsAddress && _town.text.trim().isEmpty, 'Write the town.')),
         PickField('District', _district,
@@ -272,6 +317,8 @@ class _AddLeadPageState extends State<AddLeadPage> {
             }),
         LabelField('PIN code', _pin, number: true, onChanged: again,
             error: _wrong(_needsAddress && _badPin, 'A PIN code has 6 digits.')),
+        const GroupTitle('What do they need?'),
+        LabelField('In a few words (optional)', _need, hint: 'Mixers for the new bypass road'),
         const GroupTitle('Which machines?'),
         if (_wrong(_machines.isEmpty, 'Choose at least one machine.') case final w?)
           Padding(
@@ -307,28 +354,6 @@ class _AddLeadPageState extends State<AddLeadPage> {
   }
 }
 
-/// Minus, a number, plus.
-class CountStep extends StatelessWidget {
-  const CountStep(this.count, {super.key, required this.name, required this.onChanged});
-  final int count;
-  final String name;
-  final ValueChanged<int> onChanged;
-  @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        if (count > 0) ...[
-          IconButton(
-              tooltip: 'One less $name',
-              onPressed: () => onChanged(count - 1),
-              icon: const Icon(Icons.remove_circle_outline_rounded)),
-          Text('$count', style: AppText.section),
-        ],
-        IconButton(
-            tooltip: 'Add $name',
-            onPressed: () => onChanged(count + 1),
-            icon: const Icon(Icons.add_circle_rounded, color: AppColors.black)),
-      ]);
-}
-
 // ---- Tenders ----
 
 /// Government work somebody has won. Each can become a lead.
@@ -342,6 +367,18 @@ class TendersPage extends StatefulWidget {
 class _TendersPageState extends State<TendersPage> {
   int _part = 0;
   String _query = '';
+  final _picked = <String, String>{};
+  static const _sizes = [
+    'Under ₹5 Cr', '₹5 to 25 Cr', '₹25 to 50 Cr', 'Over ₹50 Cr', 'No value yet'];
+  static final _by = [
+    Sieve<Json>('Kind of work', (t) => [
+          textOf(t['project']).trim().isEmpty ? 'Other' : textOf(t['project']).trim(),
+        ]),
+    Sieve<Json>('Order size', (t) {
+      final cr = numOf(t['order_value_cr']);
+      return [_sizes[cr <= 0 ? 4 : cr < 5 ? 0 : cr < 25 ? 1 : cr < 50 ? 2 : 3]];
+    }, order: _sizes),
+  ];
   @override
   Widget build(BuildContext context) => CompactPage(
         title: 'Tenders',
@@ -363,6 +400,7 @@ class _TendersPageState extends State<TendersPage> {
                   all.where((t) => t['lead_id'] != null).toList(),
                 ];
                 final found = parts[_part]
+                    .where((t) => Sieves.lets(t, _by, _picked))
                     .where((t) => '${t['title']} ${t['awardee']} ${t['location']}'
                         .toLowerCase()
                         .contains(_query))
@@ -373,6 +411,9 @@ class _TendersPageState extends State<TendersPage> {
                     ('Our customers', parts[1].length),
                     ('Given', parts[2].length),
                   ], index: _part, onTap: (i) => setState(() => _part = i)),
+                  const SizedBox(height: 10),
+                  Sieves<Json>(parts[_part], _by, picked: _picked,
+                      onChanged: () => setState(() {})),
                   const SizedBox(height: 10),
                   if (found.isEmpty)
                     const Nothing('No tenders here', 'New ones will show up here',
@@ -461,6 +502,7 @@ class _TenderPageState extends State<_TenderPage> {
               tone: Tone.green),
         FactCard([
           ('Work', textOf(t['title'])),
+          ('Kind of work', t['project'] == t['title'] ? '' : textOf(t['project'])),
           ('Office', textOf(t['division'])),
           ('Value', numOf(t['order_value_cr']) == 0
               ? '' : shortRupees(numOf(t['order_value_cr']) * 1e7)),
@@ -535,7 +577,7 @@ class _AddTender extends StatefulWidget {
 
 class _AddTenderState extends State<_AddTender> {
   late final _boxes = {
-    for (final k in ['awardee', 'title', 'division', 'location', 'order_value_cr',
+    for (final k in ['awardee', 'title', 'project', 'division', 'location', 'order_value_cr',
       'contact_person', 'contact_no'])
       k: TextEditingController(text: textOf(widget.old?[k])),
   };
@@ -579,6 +621,7 @@ class _AddTenderState extends State<_AddTender> {
     ], children: [
       box('awardee', 'Which builder won it?'),
       box('title', 'What is the work?'),
+      WorkKindField(_boxes['project']!, onChanged: () => setState(() {})),
       box('division', 'Which office gave it?'),
       box('location', 'Where?'),
       box('order_value_cr', 'Value in crore', number: true),
@@ -599,6 +642,13 @@ class CustomersPage extends StatefulWidget {
 
 class _CustomersPageState extends State<CustomersPage> {
   String _query = '';
+  final _picked = <String, String>{};
+  static final _by = [
+    Sieve<Json>('District', (c) => [textOf(c['district'])]),
+    Sieve<Json>('Machine', (c) => [for (final m in c['models'] as List? ?? const []) '$m']),
+    Sieve<Json>('Last bought', (c) => [textOf(c['lastInvoiceDate']).split('-').first]),
+    Sieve<Json>('Money spent', (c) => [moneyStep(numOf(c['totalAmount']))], order: moneySteps),
+  ];
   @override
   Widget build(BuildContext context) => CompactPage(
         title: 'Customers',
@@ -617,6 +667,7 @@ class _CustomersPageState extends State<CustomersPage> {
               load: (s) async => rowsOf(await s.get('/sales/customer-directory')),
               builder: (context, all) {
                 final found = all
+                    .where((c) => Sieves.lets(c, _by, _picked))
                     .where((c) => '${c['name']} ${c['district']} ${c['contactPerson']} ${c['models']}'
                         .toLowerCase()
                         .contains(_query))
@@ -628,6 +679,8 @@ class _CustomersPageState extends State<CustomersPage> {
                     child: SumRow('${all.length} customers, ${sum('machines')} machines',
                         shortRupees(sum('totalAmount'))),
                   ),
+                  const SizedBox(height: 10),
+                  Sieves<Json>(all, _by, picked: _picked, onChanged: () => setState(() {})),
                   const SizedBox(height: 10),
                   if (found.isEmpty)
                     const Nothing('No customers here', 'Try another word')
@@ -663,10 +716,17 @@ class _CustomerRecord extends StatelessWidget {
       builder: (context, all) => _page(context, {
             ...rowsOf(all[0]).where((c) => c['id'] == customer['id']).firstOrNull ?? customer,
             'location': (all[1] as Json)['location'],
+            'more': all[1],
           }));
+
+  /// One customer comes with the names of the table, a list with those of the app.
+  static Object? was(Json c, String key) => c[key] ??
+      c[key.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}')];
 
   Widget _page(BuildContext context, Json c) {
     final name = '${c['name']}', phone = c['contactNo'] as String?;
+    String more(String key) => textOf(was(c['more'] as Json? ?? const {}, key));
+    final worth = numOf(more('orderValueCr'));
     return JobPage(title: 'Customer', actions: [
       if (SampleScope.of(context).may('customers.manage_master'))
         QuietButton('Change the details', () => open(context, _EditCustomer(c))),
@@ -690,10 +750,24 @@ class _CustomerRecord extends StatelessWidget {
       FactCard([
         ('Speak to', textOf(c['contactPerson'])),
         ('Place', textOf(c['location'])),
+        ('Address', more('address')),
         ('District', c['district'] == c['location'] ? '' : textOf(c['district'])),
+        ('Email', more('email')),
         ('Machines', '${c['machines']}'),
         ('Paid in all', numOf(c['totalAmount']) == 0 ? '' : rupees(numOf(c['totalAmount']))),
       ]),
+      if ([for (final k in ['project', 'division', 'orderDate', 'totalKm', 'description']) more(k)]
+              .any((t) => t.isNotEmpty) || worth > 0) ...[
+        const GroupTitle('Their work'),
+        FactCard([
+          ('Kind of work', more('project')),
+          ('Office', more('division')),
+          ('Order value', worth > 0 ? shortRupees(worth * 1e7) : ''),
+          ('Order date', more('orderDate').isEmpty ? '' : plainDate(more('orderDate'))),
+          ('Length', more('totalKm').isEmpty ? '' : '${numOf(more('totalKm'))} km'),
+          ('About the work', more('description')),
+        ]),
+      ],
       const GroupTitle('What they bought'),
       Loaded(
           load: (s) async => rowsOf(await s.get('/sales/customers/${c['id']}/sales')),
@@ -741,56 +815,107 @@ class _AddCustomer extends StatefulWidget {
 }
 
 class _AddCustomerState extends State<_AddCustomer> {
-  final _name = TextEditingController(), _person = TextEditingController(),
-      _phone = TextEditingController(), _place = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    // One customer comes with the names of the table, a list with those of the app.
-    String was(String a, String b) => textOf(widget.old?[a] ?? widget.old?[b]);
-    _name.text = was('name', 'name');
-    _person.text = was('contactPerson', 'contact_person');
-    _phone.text = was('contactNo', 'contact_no');
-    _place.text = was('location', 'location');
-  }
+  static const _words = ['name', 'contactPerson', 'contactNo', 'email', 'location', 'address',
+      'project', 'division', 'orderValueCr', 'totalKm', 'description'];
+  static const _numbers = {'orderValueCr', 'totalKm'};
+  String _was(String key) => textOf(_CustomerRecord.was(widget.old ?? const {}, key));
+  late final _boxes = {
+    for (final k in _words)
+      k: TextEditingController(text: _numbers.contains(k) && _was(k).isNotEmpty
+          ? '${numOf(_was(k))}' : _was(k)),
+  };
+  late DateTime? _day = _was('orderDate').isEmpty ? null : dayOf(_was('orderDate'));
 
   @override
   void dispose() {
-    for (final c in [_name, _person, _phone, _place]) {
+    for (final c in _boxes.values) {
       c.dispose();
     }
     super.dispose();
   }
 
+  /// Only what is different. An emptied box is sent as empty, so it is cleared.
+  Json _changes() {
+    Object? asSent(String k, String text) => text.isEmpty
+        ? const Cleared() : _numbers.contains(k) ? num.tryParse(text) : text;
+    final day = _day == null ? '' : isoDay(_day!);
+    return {
+      for (final e in _boxes.entries)
+        if (_numbers.contains(e.key)
+            ? num.tryParse(e.value.text) != num.tryParse(_was(e.key))
+            : e.value.text.trim() != _was(e.key))
+          e.key: asSent(e.key, e.value.text.trim()),
+      if (day != (_was('orderDate').isEmpty ? '' : isoDay(dayOf(_was('orderDate')))))
+        'orderDate': day.isEmpty ? const Cleared() : day,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ready = _name.text.trim().isNotEmpty;
-    String? say(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    final email = _boxes['email']!.text.trim();
+    final named = _boxes['name']!.text.trim().isNotEmpty;
+    final mail = email.isEmpty || RegExp(r'^\S+@\S+\.\S+$').hasMatch(email);
+    final figures = _numbers.every((k) =>
+        _boxes[k]!.text.isEmpty || num.tryParse(_boxes[k]!.text) != null);
     final id = widget.old?['id'];
-    // Read when it is sent, not when the page was drawn.
-    Json now() => {
-      'name': say(_name), 'contactPerson': say(_person),
-      'contactNo': say(_phone), 'location': say(_place),
-    };
+    void again() => setState(() {});
+    Widget box(String key, String label, {String? hint, String? help, bool number = false,
+            bool email = false, String? error, int lines = 1}) =>
+        LabelField(label, _boxes[key]!, hint: hint, help: help, number: number, email: email,
+            error: error, lines: lines, onChanged: again);
     return JobPage(title: id == null ? 'Add a customer' : 'Change the details', actions: [
-      PrimaryButton(ready ? 'Save customer' : 'Write the company name',
-          onPressed: !ready
+      PrimaryButton(named ? 'Save customer' : 'Write the company name',
+          onPressed: !named || !mail || !figures
               ? null
               : () => send(context, close: true,
-                  done: id == null ? 'Customer added' : 'Changes saved',
-                  // An emptied box is sent as empty, so it is really cleared.
-                  (s) => id == null
-                      ? s.post('/sales/customers', now())
-                      : s.patch('/sales/customers/${Uri.encodeComponent('$id')}',
-                          {for (final e in now().entries) e.key: e.value ?? ''}))),
+                  done: id == null ? 'Customer added' : 'Changes saved', (s) async {
+                  final now = _changes();
+                  if (id == null) {
+                    await s.post('/sales/customers', now);
+                  } else if (now.isNotEmpty) {
+                    await s.patch('/sales/customers/${Uri.encodeComponent('$id')}', now);
+                  }
+                })),
     ], children: [
       if (id == null) const Notice(Icons.info_outline_rounded,
           'Somebody who wants a machine now? Add a lead instead.', tone: Tone.blue),
-      LabelField('Company name', _name, onChanged: () => setState(() {})),
-      LabelField('Who to speak to', _person),
-      LabelField('Phone number', _phone, number: true),
-      LabelField('Town and district', _place),
+      box('name', 'Company name'),
+      box('contactPerson', 'Who to speak to'),
+      box('contactNo', 'Phone number', number: true),
+      box('email', 'Email', email: true,
+          error: mail ? null : 'Write it like name@company.com.'),
+      box('location', 'Town and district'),
+      box('address', 'Full address', hint: 'Street, area and PIN code', lines: 2),
+      const GroupTitle('Their work, if you know it'),
+      WorkKindField(_boxes['project']!, onChanged: again),
+      box('division', 'Which office gave it?'),
+      box('orderValueCr', 'Order value in crore', number: true, hint: '12.5',
+          error: figures ? null : 'Write numbers only, like 12.5.'),
+      PickField('Date of the order', _day == null ? null : plainDate(isoDay(_day!)),
+          hint: 'Choose the day', icon: Icons.event_outlined, onTap: () async {
+        final d = await pickDay(context, now: _day, back: true);
+        if (d != null) setState(() => _day = d);
+      }),
+      box('totalKm', 'Length in km', number: true, hint: '24.7'),
+      box('description', 'About the work', lines: 3),
     ]);
   }
+}
+
+/// Road, mining and so on, by the names the website uses.
+class WorkKindField extends StatelessWidget {
+  const WorkKindField(this.box, {super.key, required this.onChanged});
+  final TextEditingController box;
+  final VoidCallback onChanged;
+  static const _kinds = [
+    'ROAD', 'MINING', 'IRRIGATION', 'COAL', 'BUILDING', 'POWER', 'INFRASTRUCTURE', 'OTHER'];
+  @override
+  Widget build(BuildContext context) =>
+      PickField('Kind of work', box.text.trim().isEmpty ? null : box.text.trim(), onTap: () async {
+        final k = await pickOne(context, 'Kind of work',
+            [for (final k in _kinds) Choice(k, k, '', Icons.construction_rounded)]);
+        if (k == null) return;
+        box.text = k.value;
+        onChanged();
+      });
 }
