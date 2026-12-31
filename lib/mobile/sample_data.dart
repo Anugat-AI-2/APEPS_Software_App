@@ -56,6 +56,9 @@ class Lead {
   /// Where the site is, for the map.
   String get mapPlace => place;
 
+  /// What the server calls the visit that is booked.
+  String? get bookedVisit => id;
+
   /// Finance still waits for part of the money.
   bool get owes => false;
 
@@ -216,7 +219,7 @@ class DayEvent {
   /// Minutes after midnight, so a day can be put in order. -1 is any time.
   final int minutes;
   final String title, detail;
-  final Lead? lead;
+  Lead? lead;
 
   /// The server's meeting, when somebody can change or call it off.
   final Map<String, dynamic>? meeting;
@@ -252,6 +255,13 @@ class SampleModel extends ChangeNotifier {
     return null;
   }
 
+  /// What a tapped phone message is about, until it is opened.
+  Json? fromMessage;
+  void openFromMessage(Json about) {
+    fromMessage = about;
+    notifyListeners();
+  }
+
   /// The server's names for what a role may do.
   bool may(String what) => _mayDo[what]?.contains(role) ?? false;
   static const _sellers = {AppRole.salesManager, AppRole.coordinator, AppRole.gmSales, AppRole.ceo};
@@ -265,6 +275,7 @@ class SampleModel extends ChangeNotifier {
     'sales.manage_tenders': {..._bosses, AppRole.coordinator},
     'customers.manage_master': {..._bosses, AppRole.coordinator},
     'leave.configure': {AppRole.hr, AppRole.ceo},
+    'leave.grant': {AppRole.hr, AppRole.ceo},
     'tasks.assign': {AppRole.salesManager, AppRole.gmSales, AppRole.finance, AppRole.hr,
       AppRole.ceo},
   };
@@ -360,7 +371,36 @@ class SampleModel extends ChangeNotifier {
       'These are samples, so there is no $paper to open.';
 
   /// The same lead after the list was loaded again.
-  Lead leadNow(Lead l) => l;
+  Lead leadNow(Lead l) => _changed[l] ?? l;
+  final _changed = <Lead, Lead>{};
+
+  /// Also by the name it had before.
+  Lead leadCalled(String id) =>
+      leads.where((l) => l.id == id).firstOrNull ??
+      _changed.entries.firstWhere((e) => e.key.id == id).value;
+
+  /// The samples' own way to keep a corrected lead.
+  void changeLead(String id, Map<String, dynamic> to) {
+    final old = leadCalled(id);
+    final cr = to['estimatedValue'] as num?, machines = to['machines'] as List?;
+    final now = Lead(
+        customer: to['customerName'] ?? old.customer,
+        contact: to['contactPerson'] ?? old.contact,
+        phone: to['contactNo'] ?? old.phone,
+        place: to['town'] ?? old.place,
+        machine: machines == null ? old.machine : machineText([
+          for (final m in machines) QuoteLine('${m['modelId']}', m['quantity'] as int, null),
+        ]),
+        value: cr == null ? old.value : shortRupees(cr * 1e7),
+        lakh: cr == null ? old.lakh : (cr * 100).round(),
+        step: old.step, need: old.need, next: old.next, visitTime: old.visitTime);
+    leads[leads.indexOf(old)] = now;
+    _changed.updateAll((_, l) => l == old ? now : l);
+    _changed[old] = now;
+    for (final e in events) {
+      if (e.lead == old) e.lead = now;
+    }
+  }
 
   /// Whose app this is. Changed with "View as".
   AppRole role = AppRole.salesManager;

@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'deal_pages.dart';
 import 'help_page.dart';
+import 'lead_form_page.dart';
 
 /// One customer: what to do next at the top, who to call, then the details.
 class CustomerPage extends StatelessWidget {
@@ -89,7 +90,12 @@ class CustomerPage extends StatelessWidget {
                         tone: v.done ? Tone.green : Tone.amber,
                         size: 40),
                     title: '${shortDate(v.day)}, ${v.time}',
-                    text: v.done ? v.outcome : 'Booked'),
+                    text: v.done ? v.outcome : 'Booked',
+                    trailing: v.done || !mine || lead.bookedVisit == null
+                        ? null
+                        : TextButton(
+                            onPressed: () => cancelVisit(context, lead),
+                            child: const Text('Cancel'))),
               ]),
             ],
             const GroupTitle('Details'),
@@ -108,6 +114,9 @@ class CustomerPage extends StatelessWidget {
             RowGroup(indent: 66, children: [
               LinkRow(Icons.history_rounded, 'Before this lead', 'What they bought, and older leads',
                   onTap: () => open(context, LeadHistoryPage(lead))),
+              if (unfinished && (mine || model.role == AppRole.gmSales))
+                LinkRow(Icons.edit_outlined, 'Change the details', 'Name, phone, site or machines',
+                    onTap: () => open(context, EditLeadPage(lead))),
               if (mine && unfinished && model.quoteOf(lead) != null && lead.need != LeadNeed.shareQuotation)
                 LinkRow(Icons.request_quote_outlined, 'Ask for a new quotation',
                     'When the machine or the price changes',

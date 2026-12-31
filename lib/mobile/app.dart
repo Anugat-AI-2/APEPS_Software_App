@@ -118,6 +118,13 @@ class _AppShellState extends State<AppShell> {
     final model = SampleScope.of(context);
     final role = model.role;
     if (!model.ready) return const _Waiting();
+    if (model.fromMessage case final m?) {
+      model.fromMessage = null;
+      // After this frame, so the page opens on top of the app.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) openAbout(context, '${m['eventType']}', m['subjectKind'], m['subjectId']);
+      });
+    }
     return PopScope(
       // Back from any tab goes to Home first, then leaves the app.
       canPop: model.tab == 0,

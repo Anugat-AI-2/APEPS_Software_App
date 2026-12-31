@@ -6,6 +6,7 @@ import 'package:apeps/mobile/kit.dart';
 import 'package:apeps/mobile/lead_widgets.dart';
 import 'package:apeps/mobile/roles.dart';
 import 'package:apeps/mobile/sample_data.dart';
+import 'package:apeps/mobile/screens/customer_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -244,5 +245,67 @@ void main() {
     await go(t, AppPage.notifications);
     await tap(t, find.text('Mark all as read'));
     expect(m.unread, 0);
+  });
+
+  for (final (name, size, scale) in phones) {
+    testWidgets('a lead is corrected and its visit cancelled on $name', (t) async {
+      final m = await start(t, AppRole.salesManager, size, scale);
+      final lead = m.events.firstWhere((e) => e.lead != null && !e.done).lead!;
+      Navigator.of(bar(t)).push(MaterialPageRoute(builder: (_) => CustomerPage(lead: lead)));
+      await t.pumpAndSettle();
+      await down(t, find.widgetWithText(TextButton, 'Cancel'));
+      await tap(t, find.text('Customer is away'));
+      await tap(t, find.text('Cancel this visit'));
+      expect(m.events.where((e) => e.lead == lead && !e.done), isEmpty);
+
+      await down(t, find.text('Change the details'));
+      await write(t, 'Company name', 'New Name Works');
+      await write(t, 'PIN code', '12');
+      await tap(t, find.text('Save changes'));
+      expect(find.text('A PIN code has 6 digits.', skipOffstage: false), findsOneWidget);
+      await write(t, 'PIN code', '834001');
+      await tap(t, find.text('Save changes'));
+      expect(find.text('New Name Works', skipOffstage: false), findsWidgets);
+      expect(m.leads.map((l) => l.customer), contains('New Name Works'));
+    });
+
+    testWidgets('extra leave, a customer and a machine are changed on $name', (t) async {
+      final m = await start(t, AppRole.hr, size, scale);
+      await go(t, AppPage.directory);
+      await down(t, find.text('Rajat Sharma'));
+      await tap(t, find.text('Give extra leave'));
+      await tap(t, find.text('Casual leave').last);
+      await tap(t, find.text('2').last);
+      await write(t, 'What is it for?', 'Worked on Sunday');
+      await tap(t, find.text('Give the days'));
+      await t.scrollUntilVisible(find.text('7 left'), 200,
+          scrollable: find.byType(Scrollable).hitTestable().first);
+      await tap(t, find.byTooltip('Back'));
+
+      m.viewAs(AppRole.gmSales);
+      await t.pumpAndSettle();
+      await go(t, AppPage.customers);
+      await down(t, find.text('Tandula Mines'));
+      await tap(t, find.text('Change the details'));
+      await write(t, 'Who to speak to', 'Leela Sahu');
+      await tap(t, find.text('Save customer'));
+      expect(find.text('Leela Sahu'), findsOneWidget);
+      await tap(t, find.byTooltip('Back'));
+
+      await go(t, AppPage.prices);
+      await tap(t, find.textContaining('before tax'));
+      await tap(t, find.text('Stop selling it'));
+      expect(find.text('Sell it again'), findsOneWidget);
+      await tap(t, find.byTooltip('Back'));
+      expect(find.textContaining('Not sold now'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a tapped phone message opens its page', (t) async {
+    final m = await start(t, AppRole.salesManager);
+    m.openFromMessage({'eventType': 'visit.hr_approved', 'subjectKind': 'visit', 'subjectId': '1'});
+    await t.pumpAndSettle();
+    expect(m.role.bar[m.tab], AppPage.sales);
+    expect(m.fromMessage, isNull);
   });
 }

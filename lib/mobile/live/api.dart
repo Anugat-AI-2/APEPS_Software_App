@@ -104,5 +104,11 @@ class Api implements Store {
     return place['objectKey'] as String;
   }
 
+  /// Where this phone gets its messages, for the person signed in.
+  Future<void> messagesTo(String phone) =>
+      _send('POST', '/notifications/devices', {'token': phone, 'platform': 'android'});
+  Future<void> noMessagesTo(String phone) =>
+      _send('DELETE', '/notifications/devices', {'token': phone});
+
   void close() => _client.close();
 }

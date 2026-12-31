@@ -108,6 +108,8 @@ class SampleStore implements Store {
     {'id': 'office', 'label': 'Office', 'startTime': '09:30', 'endTime': '18:30', 'graceMinutes': 10},
     {'id': 'workshop', 'label': 'Workshop', 'startTime': '08:00', 'endTime': '17:00', 'graceMinutes': 15},
   ];
+  final _paused = <String>{};
+  final _extra = <String, num>{};
   final _corrections = <Json>[];
   final _own = <Json>[];
 
@@ -196,15 +198,31 @@ class SampleStore implements Store {
       case ['sales', 'products']:
         return [
           for (final e in _prices.entries)
-            {'id': e.key, 'name': e.key, 'category': e.key, 'version': null, 'isActive': true,
+            if (ask['includeInactive'] == 'true' || !_paused.contains(e.key))
+            {'id': e.key, 'name': e.key, 'category': e.key, 'version': null,
+              'isActive': !_paused.contains(e.key),
               'imageUrl': null, 'price': e.value.first},
         ];
+      case ['sales', 'leads', final id]:
+        final l = model.leadCalled(id);
+        return {
+          'title': l.customer, 'customerName': l.customer, 'contactPerson': l.contact,
+          'contactNo': l.phone ?? '9400000000', 'town': l.place, 'pincode': '495001',
+          'district': 'Ranchi', 'latitude': 23.3, 'longitude': 85.3, 'customerKind': 'new',
+          'estimatedValue': '${l.lakh / 100}',
+          'machines': [
+            for (final w in l.wants)
+              {'modelId': w.model, 'quantity': w.count, 'expectedPrice': w.price},
+          ],
+        };
       case ['sales', 'products', final id, 'price-history']:
         return _prices[id]!;
       case ['sales', 'gst-rates']:
         return _gst;
       case ['sales', 'customer-directory']:
         return _customers;
+      case ['sales', 'customers', final id]:
+        return _customers.firstWhere((c) => c['id'] == id);
       case ['sales', 'customers', final id, 'sales']:
         return _sales(_customers.firstWhere((c) => c['id'] == id));
       case ['sales', 'tenders']:
@@ -214,9 +232,11 @@ class SampleStore implements Store {
       case ['hr', 'attendance']:
         return _month(part('year'), part('month'));
       case ['hr', 'leave-balance']:
-        return const [
-          {'code': 'cl', 'label': 'Casual leave', 'annualEntitlement': 12, 'balance': 5, 'takenDays': 7},
-          {'code': 'sl', 'label': 'Sick leave', 'annualEntitlement': 8, 'balance': 3, 'takenDays': 5},
+        num more(String code) => _extra['${ask['employeeId']} $code'] ?? 0;
+        return [
+          {'code': 'cl', 'label': 'Casual leave', 'annualEntitlement': 12,
+            'balance': 5 + more('cl'), 'takenDays': 7},
+          {'code': 'sl', 'label': 'Sick leave', 'annualEntitlement': 8, 'balance': 3 + more('sl'), 'takenDays': 5},
         ];
       case ['hr', 'leave-requests']:
         return [
@@ -320,6 +340,17 @@ class SampleStore implements Store {
       case ['sales', 'products', final id, 'price']:
         _prices[id]!.insert(0, {...body, 'validFrom': _day(0), 'setByName': model.role.person});
         model.prices[id] = body['standardPrice'] as int;
+      case ['sales', 'products', final id, 'active']:
+        body['isActive'] == true ? _paused.remove(id) : _paused.add(id);
+      case ['sales', 'visits', final id, 'cancel']:
+        final l = model.leadCalled(id);
+        model.events.removeWhere((e) => e.lead == l && !e.done);
+        l
+          ..need = LeadNeed.bookVisit
+          ..next = 'Needs a visit booked';
+      case ['hr', 'leave-balance', 'grant']:
+        final key = '${body['employeeId']} ${body['leaveTypeCode']}';
+        _extra[key] = (_extra[key] ?? 0) + numOf(body['amount']);
       case ['sales', 'gst-rates']:
         _gst.insert(0, {...body, 'validFrom': _day(0), 'changedByName': model.role.person});
       case ['sales', 'customers']:
@@ -376,6 +407,12 @@ class SampleStore implements Store {
     } else if (Uri.parse(path).pathSegments case ['meetings', final id]) {
       model.events.removeWhere((e) => e.meeting?['id'] == id);
       if (body['status'] != 'CANCELLED') await post('/meetings', body);
+    } else if (Uri.parse(path).pathSegments case ['sales', 'customers', final id]) {
+      _customers.firstWhere((c) => c['id'] == id).addAll({
+        ...body, if (body['location'] != '') 'district': body['location'],
+      });
+    } else if (Uri.parse(path).pathSegments case ['sales', 'leads', final id]) {
+      model.changeLead(id, body);
     }
     return {};
   }

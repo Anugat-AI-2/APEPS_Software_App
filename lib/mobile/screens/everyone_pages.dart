@@ -14,6 +14,28 @@ import 'task_pages.dart';
 
 // ---- Notifications ----
 
+/// Opens what a notification is about: its own page, or the list it is in.
+void openAbout(BuildContext context, String event, Object? kind, Object? id) {
+  final model = SampleScope.of(context), pages = [...model.role.bar, ...model.role.moreOwn];
+  if (kind == 'task') {
+    open(context, TaskPage('$id'));
+    return;
+  }
+  final wish = event.startsWith('calendar')
+      ? [AppPage.calendar]
+      : switch (kind) {
+          'leave' => ['applied', 'requested', 'gm_approved'].any(event.endsWith)
+              ? [AppPage.approvals, AppPage.leave] : [AppPage.leave, AppPage.approvals],
+          'visit' => [AppPage.approvals, AppPage.sales],
+          'lead' => [AppPage.sales, AppPage.leads, AppPage.payments],
+          _ => const <AppPage>[],
+        };
+  // The person's own work comes before the page for deciding.
+  if (model.role.visits && kind == 'visit') return openPage(context, AppPage.sales);
+  final place = wish.where(pages.contains).firstOrNull;
+  if (place != null) openPage(context, place);
+}
+
 class NotificationsPage extends StatelessWidget {
   const NotificationsPage({super.key, required this.onHelp});
   final VoidCallback onHelp;
@@ -31,30 +53,13 @@ class NotificationsPage extends StatelessWidget {
           _ => (Icons.notifications_none_rounded, Tone.grey),
         };
 
-  Future<void> _open(BuildContext context, Json n) async {
-    final model = SampleScope.of(context), pages = [...model.role.bar, ...model.role.moreOwn];
-    final to = n['subject'] as Map?, kind = to?['kind'];
+  void _open(BuildContext context, Json n) {
+    final to = n['subject'] as Map?;
     if (n['read'] != true) {
       // Reading it matters less than getting there.
-      model.send((s) => s.post('/notifications/${n['id']}/read'));
+      SampleScope.of(context).send((s) => s.post('/notifications/${n['id']}/read'));
     }
-    if (kind == 'task') {
-      await open(context, TaskPage('${to!['id']}'));
-      return;
-    }
-    final wish = '${n['eventType']}'.startsWith('calendar')
-        ? [AppPage.calendar]
-        : switch (kind) {
-            'leave' => ['applied', 'requested', 'gm_approved'].any('${n['eventType']}'.endsWith)
-                ? [AppPage.approvals, AppPage.leave] : [AppPage.leave, AppPage.approvals],
-            'visit' => [AppPage.approvals, AppPage.sales],
-            'lead' => [AppPage.sales, AppPage.leads, AppPage.payments],
-            _ => const <AppPage>[],
-          };
-    // The person's own work comes before the page for deciding.
-    if (model.role.visits && kind == 'visit') return openPage(context, AppPage.sales);
-    final place = wish.where(pages.contains).firstOrNull;
-    if (place != null) openPage(context, place);
+    openAbout(context, '${n['eventType']}', to?['kind'], to?['id']);
   }
 
   @override

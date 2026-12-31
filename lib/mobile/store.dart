@@ -44,7 +44,11 @@ DateTime dayOf(Object? v) {
 DateTime inIndia(Object? v) =>
     DateTime.parse('$v').toUtc().add(const Duration(hours: 5, minutes: 30));
 
-num numOf(Object? v) => v is num ? v : num.tryParse('$v') ?? 0;
+/// Whole numbers come back whole, so a phone writes "2 days" and not "2.0 days".
+num numOf(Object? v) {
+  final n = v is num ? v : num.tryParse('$v') ?? 0;
+  return n.isFinite && n == n.truncate() ? n.truncate() : n;
+}
 
 /// Empty when the server has nothing.
 String textOf(Object? v) => v == null ? '' : '$v';

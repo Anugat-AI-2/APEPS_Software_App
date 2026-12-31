@@ -170,3 +170,13 @@ class FloatingBar extends StatelessWidget {
     );
   }
 }
+
+/// The second choice on a page, under or next to the main button.
+class QuietButton extends StatelessWidget {
+  const QuietButton(this.label, this.onPressed, {super.key});
+  final String label;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) =>
+      OutlinedButton(onPressed: onPressed, child: Text(label));
+}

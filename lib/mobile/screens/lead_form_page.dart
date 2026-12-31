@@ -48,9 +48,22 @@ Future<Choice<String>?> pickSeller(BuildContext context,
   ]);
 }
 
-/// A new customer who wants a machine.
+/// The same form, filled in with what the server has.
+class EditLeadPage extends StatelessWidget {
+  const EditLeadPage(this.lead, {super.key});
+  final Lead lead;
+  @override
+  Widget build(BuildContext context) => Loaded(
+      page: 'Change the details',
+      load: (s) => s.get('/sales/leads/${Uri.encodeComponent(lead.id)}'),
+      builder: (context, old) => AddLeadPage(lead: lead, old: old as Json));
+}
+
+/// A new customer who wants a machine, or with [old] one that is already here.
 class AddLeadPage extends StatefulWidget {
-  const AddLeadPage({super.key});
+  const AddLeadPage({super.key, this.lead, this.old});
+  final Lead? lead;
+  final Json? old;
   @override
   State<AddLeadPage> createState() => _AddLeadPageState();
 }
@@ -65,6 +78,40 @@ class _AddLeadPageState extends State<AddLeadPage> {
   SitePlace? _place;
   Choice<String>? _seller;
   bool _competitor = false, _tried = false;
+  Json? get _old => widget.old;
+
+  @override
+  void initState() {
+    super.initState();
+    final old = _old;
+    if (old == null) return;
+    for (final (box, key) in _words) {
+      box.text = textOf(old[key]);
+    }
+    final worth = (numOf(old['estimatedValue']) * 1e7).round();
+    if (worth > 0) _value.text = groupDigits('$worth');
+    _district = old['district'] as String?;
+    _competitor = old['customerKind'] == 'competitor';
+    _machines.addAll(_before);
+  }
+
+  List<(TextEditingController, String)> get _words => [
+        (_name, 'customerName'), (_person, 'contactPerson'), (_phone, 'contactNo'),
+        (_address, 'addressLine'), (_town, 'town'), (_pin, 'pincode'),
+      ];
+
+  /// The machines as they were, by name.
+  late final Map<String, int> _before = {
+    for (final w in widget.lead?.wants ?? const <QuoteLine>[]) w.model: w.count,
+  };
+  bool get _sameMachines =>
+      _before.length == _machines.length &&
+      _before.entries.every((e) => _machines[e.key] == e.value);
+
+  /// An old lead may have no town or PIN code. Then neither is asked for,
+  /// until somebody starts to fill in the address.
+  bool get _needsAddress =>
+      _old == null || [_address, _town, _pin].any((b) => b.text.trim().isNotEmpty);
 
   @override
   void dispose() {
@@ -82,10 +129,13 @@ class _AddLeadPageState extends State<AddLeadPage> {
     final model = SampleScope.of(context), sells = model.role.visits;
     setState(() => _tried = true);
     if (_name.text.trim().isEmpty || _person.text.trim().isEmpty || _badPhone ||
-        !_gstin.hasMatch(_gst.text) || _town.text.trim().isEmpty || _badPin ||
-        _place == null || _district == null || _machines.isEmpty || (!sells && _seller == null)) {
+        _district == null || _machines.isEmpty ||
+        (_needsAddress && (_town.text.trim().isEmpty || _badPin)) ||
+        (_old == null &&
+            (!_gstin.hasMatch(_gst.text) || _place == null || (!sells && _seller == null)))) {
       return showNote(context, 'Please fill in the boxes marked in red.');
     }
+    if (_old != null) return _saveChanges();
     final list = model.prices, ids = await _machineIds(model.store);
     if (!mounted || ids == null) return;
     final worth = moneyIn(_value) ??
@@ -113,6 +163,53 @@ class _AddLeadPageState extends State<AddLeadPage> {
             }));
   }
 
+  /// Sends only what is different, so nobody else's change is undone.
+  Future<void> _saveChanges() async {
+    final model = SampleScope.of(context), old = _old!;
+    final now = <String, dynamic>{
+      for (final (box, key) in _words)
+        if (box.text.trim() != textOf(old[key]))
+          key: key == 'contactNo' ? box.text.replaceAll(RegExp(r'\D'), '') : box.text.trim(),
+    };
+    if (now['customerName'] != null && old['title'] == old['customerName']) {
+      now['title'] = now['customerName'];
+    }
+    if (_district != old['district']) now['district'] = _district;
+    if (_place case final p?) {
+      now['latitude'] = p.latitude;
+      now['longitude'] = p.longitude;
+    }
+    if (_competitor != (old['customerKind'] == 'competitor')) {
+      now['customerKind'] = _competitor ? 'competitor' : 'new';
+    }
+    var worth = moneyIn(_value);
+    if (!_sameMachines) {
+      final ids = await _machineIds(model.store);
+      if (!mounted || ids == null) return;
+      final had = rowsOf(old['machines']);
+      final first = {
+        for (final (i, w) in (widget.lead?.wants ?? const <QuoteLine>[]).indexed)
+          if (i < had.length) w.model: had[i],
+      };
+      now['machines'] = [
+        for (final m in _machines.entries)
+          {
+            'modelId': first[m.key]?['modelId'] ?? ids[m.key],
+            'quantity': m.value,
+            'expectedPrice': first[m.key]?['expectedPrice'] ?? model.prices[m.key],
+          },
+      ];
+      worth ??= (now['machines'] as List).fold<int>(
+          0, (s, m) => s + (m['quantity'] as int) * numOf(m['expectedPrice']).round());
+    }
+    if (worth != null && worth != (numOf(old['estimatedValue']) * 1e7).round()) {
+      now['estimatedValue'] = worth / 1e7;
+    }
+    if (now.isEmpty) return Navigator.of(context).pop();
+    await send(context, close: true, done: 'Changes saved',
+        (s) => s.patch('/sales/leads/${Uri.encodeComponent(widget.lead!.id)}', now));
+  }
+
   Future<Map<String, String>?> _machineIds(Store store) async {
     try {
       return {
@@ -130,9 +227,9 @@ class _AddLeadPageState extends State<AddLeadPage> {
     final model = SampleScope.of(context);
     void again() => setState(() {});
     return JobPage(
-      title: 'Add a lead',
+      title: _old == null ? 'Add a lead' : 'Change the details',
       actions: [
-        PrimaryButton('Save lead', icon: Icons.check_rounded, onPressed: _save),
+        PrimaryButton(_old == null ? 'Save lead' : 'Save changes', icon: Icons.check_rounded, onPressed: _save),
       ],
       children: [
         const GroupTitle('Customer'),
@@ -142,7 +239,7 @@ class _AddLeadPageState extends State<AddLeadPage> {
             error: _wrong(_person.text.trim().isEmpty, 'Write a name.')),
         LabelField('Phone number', _phone, number: true, onChanged: again,
             error: _wrong(_badPhone, 'A phone number has 10 digits.')),
-        LabelField('GST number', _gst, capitals: true, onChanged: again,
+        if (_old == null) LabelField('GST number', _gst, capitals: true, onChanged: again,
             hint: '20ABCDE1234F1Z5',
             error: _wrong(!_gstin.hasMatch(_gst.text),
                 'It has 15 letters and numbers, like 20ABCDE1234F1Z5.')),
@@ -151,8 +248,9 @@ class _AddLeadPageState extends State<AddLeadPage> {
             onTap: (v) => setState(() => _competitor = v != 'New customer')),
         const SizedBox(height: 10),
         const GroupTitle('Where is the site?'),
-        PickField('Place on the map', _place?.name, icon: Icons.map_outlined,
-            error: _wrong(_place == null, 'Show where the site is.'),
+        PickField('Place on the map',
+            _place?.name ?? (_old?['latitude'] == null ? null : 'Saved. Tap to change it'), icon: Icons.map_outlined,
+            error: _wrong(_old == null && _place == null, 'Show where the site is.'),
             onTap: () async {
               final p = await pickPlace(context);
               if (p == null) return;
@@ -165,7 +263,7 @@ class _AddLeadPageState extends State<AddLeadPage> {
             }),
         LabelField('Building or street (optional)', _address),
         LabelField('Town or village', _town, onChanged: again,
-            error: _wrong(_town.text.trim().isEmpty, 'Write the town.')),
+            error: _wrong(_needsAddress && _town.text.trim().isEmpty, 'Write the town.')),
         PickField('District', _district,
             error: _wrong(_district == null, 'Choose the district.'),
             onTap: () async {
@@ -173,27 +271,31 @@ class _AddLeadPageState extends State<AddLeadPage> {
               if (d != null) setState(() => _district = d.value);
             }),
         LabelField('PIN code', _pin, number: true, onChanged: again,
-            error: _wrong(_badPin, 'A PIN code has 6 digits.')),
+            error: _wrong(_needsAddress && _badPin, 'A PIN code has 6 digits.')),
         const GroupTitle('Which machines?'),
         if (_wrong(_machines.isEmpty, 'Choose at least one machine.') case final w?)
           Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 8),
               child: Text(w, style: AppText.meta.copyWith(color: AppColors.red))),
         RowGroup(children: [
-          for (final e in model.prices.entries)
+          for (final name in {...model.prices.keys, ..._before.keys})
             CompactRow(
               leading: const IconTile(Icons.precision_manufacturing_outlined, size: 40),
-              title: e.key,
-              text: '${shortRupees(e.value)} each',
-              trailing: CountStep(_machines[e.key] ?? 0,
-                  name: e.key,
-                  onChanged: (n) => setState(() =>
-                      n == 0 ? _machines.remove(e.key) : _machines[e.key] = n))),
+              title: name,
+              text: model.prices[name] == null
+                  ? 'Not sold now' : '${shortRupees(model.prices[name]!)} each',
+              trailing: CountStep(_machines[name] ?? 0,
+                  name: name,
+                  onChanged: (n) => setState(() {
+                        n == 0 ? _machines.remove(name) : _machines[name] = n;
+                        // The old worth was for the old machines.
+                        if (_old != null) _value.clear();
+                      }))),
         ]),
         const SizedBox(height: 14),
         LabelField('What is the whole order worth? (optional)', _value, money: true,
             help: 'Leave it empty to use the price list.'),
-        if (!model.role.visits)
+        if (_old == null && !model.role.visits)
           PickField('Sales Manager', _seller?.title,
               error: _wrong(_seller == null, 'Choose who will work on it.'),
               onTap: () async {
@@ -526,9 +628,23 @@ class _CustomerRecord extends StatelessWidget {
   const _CustomerRecord(this.customer);
   final Json customer;
   @override
-  Widget build(BuildContext context) {
-    final c = customer, name = '${c['name']}', phone = c['contactNo'] as String?;
-    return JobPage(title: 'Customer', actions: const [], children: [
+  Widget build(BuildContext context) => Loaded(
+      page: 'Customer',
+      load: (s) => Future.wait([
+            s.get('/sales/customer-directory'),
+            s.get('/sales/customers/${Uri.encodeComponent('${customer['id']}')}'),
+          ]),
+      builder: (context, all) => _page(context, {
+            ...rowsOf(all[0]).where((c) => c['id'] == customer['id']).firstOrNull ?? customer,
+            'location': (all[1] as Json)['location'],
+          }));
+
+  Widget _page(BuildContext context, Json c) {
+    final name = '${c['name']}', phone = c['contactNo'] as String?;
+    return JobPage(title: 'Customer', actions: [
+      if (SampleScope.of(context).may('customers.manage_master'))
+        QuietButton('Change the details', () => open(context, _EditCustomer(c))),
+    ], children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
         child: Row(children: [
@@ -542,12 +658,13 @@ class _CustomerRecord extends StatelessWidget {
         RoundAction(Icons.chat_rounded, 'WhatsApp',
             onTap: () => messagePerson(context, name, phone)),
         RoundAction(Icons.directions_rounded, 'Directions',
-            onTap: () => showTheWay(context, '$name, ${textOf(c['district'])}')),
+            onTap: () => showTheWay(context, '$name, ${textOf(c['location'] ?? c['district'])}')),
       ]),
       const SizedBox(height: 14),
       FactCard([
         ('Speak to', textOf(c['contactPerson'])),
-        ('District', textOf(c['district'])),
+        ('Place', textOf(c['location'])),
+        ('District', c['district'] == c['location'] ? '' : textOf(c['district'])),
         ('Machines', '${c['machines']}'),
         ('Paid in all', numOf(c['totalAmount']) == 0 ? '' : rupees(numOf(c['totalAmount']))),
       ]),
@@ -580,8 +697,19 @@ class PurchaseList extends StatelessWidget {
         ]);
 }
 
+class _EditCustomer extends StatelessWidget {
+  const _EditCustomer(this.customer);
+  final Json customer;
+  @override
+  Widget build(BuildContext context) => Loaded(
+      page: 'Change the details',
+      load: (s) => s.get('/sales/customers/${Uri.encodeComponent('${customer['id']}')}'),
+      builder: (context, old) => _AddCustomer(old as Json));
+}
+
 class _AddCustomer extends StatefulWidget {
-  const _AddCustomer();
+  const _AddCustomer([this.old]);
+  final Json? old;
   @override
   State<_AddCustomer> createState() => _AddCustomerState();
 }
@@ -589,6 +717,17 @@ class _AddCustomer extends StatefulWidget {
 class _AddCustomerState extends State<_AddCustomer> {
   final _name = TextEditingController(), _person = TextEditingController(),
       _phone = TextEditingController(), _place = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // One customer comes with the names of the table, a list with those of the app.
+    String was(String a, String b) => textOf(widget.old?[a] ?? widget.old?[b]);
+    _name.text = was('name', 'name');
+    _person.text = was('contactPerson', 'contact_person');
+    _phone.text = was('contactNo', 'contact_no');
+    _place.text = was('location', 'location');
+  }
 
   @override
   void dispose() {
@@ -602,17 +741,25 @@ class _AddCustomerState extends State<_AddCustomer> {
   Widget build(BuildContext context) {
     final ready = _name.text.trim().isNotEmpty;
     String? say(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
-    return JobPage(title: 'Add a customer', actions: [
+    final id = widget.old?['id'];
+    // Read when it is sent, not when the page was drawn.
+    Json now() => {
+      'name': say(_name), 'contactPerson': say(_person),
+      'contactNo': say(_phone), 'location': say(_place),
+    };
+    return JobPage(title: id == null ? 'Add a customer' : 'Change the details', actions: [
       PrimaryButton(ready ? 'Save customer' : 'Write the company name',
           onPressed: !ready
               ? null
-              : () => send(context, close: true, done: 'Customer added',
-                  (s) => s.post('/sales/customers', {
-                        'name': say(_name), 'contactPerson': say(_person),
-                        'contactNo': say(_phone), 'location': say(_place),
-                      }))),
+              : () => send(context, close: true,
+                  done: id == null ? 'Customer added' : 'Changes saved',
+                  // An emptied box is sent as empty, so it is really cleared.
+                  (s) => id == null
+                      ? s.post('/sales/customers', now())
+                      : s.patch('/sales/customers/${Uri.encodeComponent('$id')}',
+                          {for (final e in now().entries) e.key: e.value ?? ''}))),
     ], children: [
-      const Notice(Icons.info_outline_rounded,
+      if (id == null) const Notice(Icons.info_outline_rounded,
           'Somebody who wants a machine now? Add a lead instead.', tone: Tone.blue),
       LabelField('Company name', _name, onChanged: () => setState(() {})),
       LabelField('Who to speak to', _person),

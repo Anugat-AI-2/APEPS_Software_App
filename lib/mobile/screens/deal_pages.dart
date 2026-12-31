@@ -188,6 +188,19 @@ Future<void> markLost(BuildContext context, Lead lead) async {
   showNote(pages.context, '${lead.customer} is marked as lost');
 }
 
+Future<void> cancelVisit(BuildContext context, Lead lead) async {
+  final why = await askReason(context,
+      title: 'Why cancel this visit?',
+      text: 'You can book another day after this.',
+      button: 'Cancel this visit',
+      reasons: const ['Customer is away', 'Customer asked for another day',
+        'I am on leave', 'Booked by mistake']);
+  if (why == null || !context.mounted) return;
+  await send(context, done: 'Visit cancelled',
+      (s) => s.post('/sales/visits/${Uri.encodeComponent(lead.bookedVisit!)}/cancel',
+          {'reason': why}));
+}
+
 Future<void> giveToOther(BuildContext context, Lead lead) async {
   final who = await pickSeller(context, title: 'Give it to whom?', but: lead.owner);
   if (who == null || !context.mounted) return;

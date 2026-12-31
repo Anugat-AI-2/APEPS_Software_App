@@ -16,6 +16,7 @@ import 'accounts.dart';
 import 'api.dart';
 import 'device.dart';
 import 'places.dart';
+import 'push.dart';
 
 typedef _Row = Json;
 
@@ -23,7 +24,8 @@ typedef _Row = Json;
 /// the server does not send is not shown.
 class LiveModel extends SampleModel {
   LiveModel(this.api, this.signIns,
-      {this.camera = photoWithPlace, this.files = pdfFromPhone, this.accounts, this.memory}) {
+      {this.camera = photoWithPlace, this.files = pdfFromPhone, this.accounts, this.memory,
+      this.messages}) {
     api.signIn = signIns[role] ?? const {};
     if (accounts case final people?) {
       api
@@ -52,7 +54,10 @@ class LiveModel extends SampleModel {
     return LiveModel(Api(server), {
       for (final r in AppRole.values)
         if (all[r.name] case final Map<String, dynamic> h) r: h.cast<String, String>(),
-    }, accounts: accounts, memory: memory);
+    },
+        accounts: accounts,
+        memory: memory,
+        messages: accounts == null ? null : PhoneMessages());
   }
 
   // ---- Who is using the app ----
@@ -98,7 +103,26 @@ class LiveModel extends SampleModel {
       welcome ??= needs;
       return false;
     }
+    if (!_noRole) _listenForMessages();
     return _welcomed = !_noRole;
+  }
+
+  /// Null on a test server, where one phone is many people.
+  final PhoneMessages? messages;
+  String _phone = '', _phoneOf = '';
+
+  void _listenForMessages() {
+    if (_phoneOf == _me) return;
+    _phoneOf = _me;
+    messages?.start(onAddress: _messagesHere, onTap: openFromMessage, onArrived: refresh);
+  }
+
+  /// Tells the server which phone to send this person's messages to.
+  Future<void> _messagesHere(String phone) async {
+    _phone = phone;
+    if (accounts?.signedIn != true) return;
+    // Work goes on without it. It is tried again the next time the app opens.
+    await _ask(() => api.messagesTo(phone));
   }
 
   Future<String?> _ask(Future<void> Function() work) async {
@@ -164,6 +188,13 @@ class LiveModel extends SampleModel {
   @override
   Future<void> signOut() async {
     if (accounts == null || !accounts!.signedIn) return;
+    if (_phone.isNotEmpty) {
+      // The next person on this phone must not get this one's messages.
+      final phone = _phone;
+      _phone = '';
+      await _ask(() => api.noMessagesTo(phone));
+    }
+    _phoneOf = '';
     // Nothing of this person may show up for the next one.
     _load++;
     _forget();
@@ -1317,6 +1348,7 @@ class LiveLead extends Lead {
   final String? owner;
   @override
   final bool owes;
+  @override
   final String? bookedVisit;
   @override
   final String? gstin;

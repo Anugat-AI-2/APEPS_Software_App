@@ -299,6 +299,35 @@ class StaffPage extends StatefulWidget {
 class _StaffPageState extends State<StaffPage> {
   DateTime _month = thisMonth;
 
+  Future<void> _extraLeave() async {
+    final model = SampleScope.of(context), who = widget.person;
+    List<Json> kinds;
+    try {
+      kinds = rowsOf(await model.store.get('/hr/leave-types'));
+    } on ApiProblem catch (e) {
+      if (mounted) showNote(context, e.text);
+      return;
+    }
+    if (!mounted) return;
+    final kind = await pickOne(context, 'Which leave?', [
+      for (final k in kinds)
+        // Leave without pay has no days to give.
+        if (!'${k['label']}'.toLowerCase().contains('without pay'))
+          Choice('${k['code']}', '${k['label']}', '', Icons.beach_access_outlined),
+    ]);
+    if (kind == null || !mounted) return;
+    final given = await showModalBottomSheet<(double, String)>(
+        context: context, isScrollControlled: true, useSafeArea: true,
+        builder: (_) => _GiveDays(kind.title, '${who['name']}'));
+    if (given == null || !mounted) return;
+    final (days, why) = given;
+    await send(context,
+        done: '${numOf('$days')} ${days == 1 ? 'day' : 'days'} given to ${who['name']}',
+        (s) => s.post('/hr/leave-balance/grant', {
+              'employeeId': who['id'], 'leaveTypeCode': kind.value, 'amount': days, 'note': why,
+            }));
+  }
+
   Future<void> _shift() async {
     final store = SampleScope.of(context).store;
     List<Json> shifts;
@@ -350,11 +379,15 @@ class _StaffPageState extends State<StaffPage> {
           ),
         ]),
       ),
-      if (SampleScope.of(context).may('leave.configure'))
-        RowGroup(children: [
+      RowGroup(indent: 66, children: [
+        if (SampleScope.of(context).may('leave.configure'))
           LinkRow(Icons.schedule_rounded, 'Give a shift', 'When their day starts and ends',
               onTap: _shift),
-        ]),
+        // Nobody adds leave for themselves.
+        if (SampleScope.of(context).may('leave.grant') && id != SampleScope.of(context).personId)
+          LinkRow(Icons.more_time_rounded, 'Give extra leave', 'Like a day off for working on Sunday',
+              onTap: _extraLeave),
+      ]),
       const SizedBox(height: 6),
       MonthSwitch(_month, onChanged: (m) => setState(() => _month = m)),
       Loaded(
@@ -374,6 +407,50 @@ class _StaffPageState extends State<StaffPage> {
                 LeaveList(rowsOf((all[1] as Json)['leaveRequests'])),
               ])),
     ]);
+  }
+}
+
+/// How many days, and what for.
+class _GiveDays extends StatefulWidget {
+  const _GiveDays(this.kind, this.who);
+  final String kind, who;
+  @override
+  State<_GiveDays> createState() => _GiveDaysState();
+}
+
+class _GiveDaysState extends State<_GiveDays> {
+  final _why = TextEditingController();
+  double _days = 1;
+
+  @override
+  void dispose() {
+    _why.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final why = _why.text.trim();
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(widget.kind, style: AppText.pageTitle),
+        Text('For ${widget.who}, on top of what is left', style: AppText.body),
+        const SizedBox(height: 14),
+        const Text('How many days?', style: AppText.row),
+        const SizedBox(height: 6),
+        PillRow(const ['Half', '1', '2', '3', '4', '5'],
+            selected: _days == 0.5 ? 'Half' : '${_days.round()}',
+            onTap: (v) => setState(() => _days = v == 'Half' ? 0.5 : double.parse(v))),
+        const SizedBox(height: 14),
+        LabelField('What is it for?', _why, hint: 'Worked on Sunday',
+            onChanged: () => setState(() {})),
+        PrimaryButton(why.isEmpty ? 'Write what it is for' : 'Give the days',
+            icon: Icons.check_rounded,
+            onPressed: why.isEmpty ? null : () => Navigator.of(context).pop((_days, why))),
+      ]),
+    );
   }
 }
 

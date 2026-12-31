@@ -346,7 +346,9 @@ class _PricesPageState extends State<PricesPage> {
           SearchField(hint: 'Find a machine', onChanged: (q) => setState(() => _query = q)),
           const SizedBox(height: 10),
           Loaded(
-              load: (s) => Future.wait([s.get('/sales/products'), s.get('/sales/gst-rates')]),
+              load: (s) => Future.wait([
+                s.get('/sales/products?includeInactive=true'), s.get('/sales/gst-rates'),
+              ]),
               builder: (context, all) {
                 final rates = rowsOf(all[1]);
                 final found = rowsOf(all[0])
@@ -368,6 +370,7 @@ class _PricesPageState extends State<PricesPage> {
                               Icons.precision_manufacturing_outlined,
                               '${p['name']}',
                               [
+                                if (p['isActive'] == false) 'Not sold now',
                                 p['price'] == null ? 'No price yet'
                                     : '${shortRupees(numOf(p['price']['standardPrice']))} before tax',
                                 if (textOf(p['version']).isNotEmpty) '${p['version']}',
@@ -390,11 +393,15 @@ class _ProductPage extends StatelessWidget {
     final p = product, may = SampleScope.of(context).may('sales.manage_prices');
     return Loaded(
         page: 'Machine',
-        load: (s) async => rowsOf(await s.get('/sales/products/${p['id']}/price-history')),
-        builder: (context, old) => _page(context, old, may));
+        load: (s) => Future.wait([
+              s.get('/sales/products/${p['id']}/price-history'),
+              s.get('/sales/products?includeInactive=true'),
+            ]),
+        builder: (context, all) => _page(context, rowsOf(all[0]), may,
+            rowsOf(all[1]).every((o) => o['id'] != p['id'] || o['isActive'] != false)));
   }
 
-  Widget _page(BuildContext context, List<Json> old, bool may) {
+  Widget _page(BuildContext context, List<Json> old, bool may, bool sold) {
     final now = old.firstOrNull;
     String money(String k) => now?[k] == null ? '' : rupees(numOf(now![k]));
     return JobPage(
@@ -403,6 +410,12 @@ class _ProductPage extends StatelessWidget {
         if (may)
           PrimaryButton('Change the price', icon: Icons.edit_outlined,
               onPressed: () => open(context, _PricePage(product, now))),
+        if (may)
+          QuietButton(sold ? 'Stop selling it' : 'Sell it again',
+              () => send(context,
+                  done: sold ? 'Nobody can quote it now' : 'It can be quoted again',
+                  (s) => s.post('/sales/products/${Uri.encodeComponent('${product['id']}')}/active',
+                      {'isActive': !sold}))),
       ],
       children: [
         Padding(
@@ -413,6 +426,11 @@ class _ProductPage extends StatelessWidget {
               borderRadius: BorderRadius.circular(18),
               child: Image.network('${product['imageUrl']}', height: 170, fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => const SizedBox.shrink())),
+          const SizedBox(height: 12),
+        ],
+        if (!sold) ...[
+          const Notice(Icons.block_rounded,
+              'Not sold now. It is not offered in new leads and quotations.', tone: Tone.amber),
           const SizedBox(height: 12),
         ],
         if (now == null)
