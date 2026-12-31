@@ -48,6 +48,26 @@ Future<void> _showSheet(BuildContext context, WorkItem item) =>
           const SizedBox(height: 14),
           for (final (name, value) in item.facts) FactRow(name, value),
           const SizedBox(height: 16),
+          if (item.paper case final open?) ...[
+            OutlinedButton.icon(
+                onPressed: () async {
+                  final wrong = await open();
+                  if (wrong == null || !sheet.mounted) return;
+                  // A note would be hidden behind the sheet.
+                  await showDialog<void>(
+                      context: sheet,
+                      builder: (box) => AlertDialog(
+                              content: Text(wrong, style: AppText.body),
+                              actions: [
+                                TextButton(
+                                    onPressed: () => Navigator.of(box).pop(),
+                                    child: const Text('OK')),
+                              ]));
+                },
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 20),
+                label: const Text('Open the PDF')),
+            const SizedBox(height: 8),
+          ],
           for (final (i, choice) in item.choices.indexed) ...[
             if (i > 0) const SizedBox(height: 8),
             if (i == 0)
@@ -351,7 +371,9 @@ class RoleAvatar extends StatelessWidget {
 class ViewAsStrip extends StatelessWidget {
   const ViewAsStrip({super.key});
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => !SampleScope.of(context).canViewAs
+      ? const SizedBox.shrink()
+      : Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Material(
           color: AppColors.amberSoft,

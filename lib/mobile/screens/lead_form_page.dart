@@ -1,0 +1,623 @@
+import 'package:flutter/material.dart';
+
+import '../compact.dart';
+import '../components.dart';
+import '../job_widgets.dart';
+import '../jobs.dart';
+import '../kit.dart';
+import '../place_field.dart';
+import '../sample_data.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+/// Where the company sells.
+const districts = [
+  'Bokaro', 'Chatra', 'Deoghar', 'Dhanbad', 'Dumka', 'East Singhbhum', 'Garhwa',
+  'Giridih', 'Godda', 'Gumla', 'Hazaribagh', 'Jamtara', 'Khunti', 'Koderma',
+  'Latehar', 'Lohardaga', 'Pakur', 'Palamu', 'Ramgarh', 'Ranchi', 'Sahibganj',
+  'Seraikela Kharsawan', 'Simdega', 'West Singhbhum',
+];
+
+/// The same pattern the server checks.
+final _gstin = RegExp(r'^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$');
+
+String? _known(String district) => districts
+    .where((d) => d.toLowerCase() == district.toLowerCase())
+    .firstOrNull;
+
+Future<Choice<String>?> pickDistrict(BuildContext context) => pickOne(
+    context, 'Which district?', [for (final d in districts) Choice(d, d)]);
+
+/// A Sales Manager, by asking who is on the team.
+Future<Choice<String>?> pickSeller(BuildContext context,
+    {String title = 'Who will work on it?', String? but}) async {
+  final model = SampleScope.of(context);
+  List<Json> people;
+  try {
+    people = rowsOf(await model.store.get('/sales/team-users'));
+  } on ApiProblem catch (e) {
+    if (context.mounted) showNote(context, e.text);
+    return null;
+  }
+  if (!context.mounted) return null;
+  return pickOne(context, title, [
+    for (final p in people)
+      if (p['role'] == 'sales_manager' && p['isActive'] != false && p['name'] != but)
+        Choice('${p['id']}', '${p['name']}', textOf(p['location'])),
+  ]);
+}
+
+/// A new customer who wants a machine.
+class AddLeadPage extends StatefulWidget {
+  const AddLeadPage({super.key});
+  @override
+  State<AddLeadPage> createState() => _AddLeadPageState();
+}
+
+class _AddLeadPageState extends State<AddLeadPage> {
+  final _name = TextEditingController(), _person = TextEditingController(),
+      _phone = TextEditingController(), _gst = TextEditingController(),
+      _address = TextEditingController(), _town = TextEditingController(),
+      _pin = TextEditingController(), _value = TextEditingController();
+  final Map<String, int> _machines = {};
+  String? _district;
+  SitePlace? _place;
+  Choice<String>? _seller;
+  bool _competitor = false, _tried = false;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _person, _phone, _gst, _address, _town, _pin, _value]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _wrong(bool bad, String text) => _tried && bad ? text : null;
+  bool get _badPhone => _phone.text.replaceAll(RegExp(r'\D'), '').length != 10;
+  bool get _badPin => !RegExp(r'^\d{6}$').hasMatch(_pin.text);
+
+  Future<void> _save() async {
+    final model = SampleScope.of(context), sells = model.role.visits;
+    setState(() => _tried = true);
+    if (_name.text.trim().isEmpty || _person.text.trim().isEmpty || _badPhone ||
+        !_gstin.hasMatch(_gst.text) || _town.text.trim().isEmpty || _badPin ||
+        _place == null || _district == null || _machines.isEmpty || (!sells && _seller == null)) {
+      return showNote(context, 'Please fill in the boxes marked in red.');
+    }
+    final list = model.prices, ids = await _machineIds(model.store);
+    if (!mounted || ids == null) return;
+    final worth = moneyIn(_value) ??
+        _machines.entries.fold<int>(0, (s, m) => s + m.value * (list[m.key] ?? 0));
+    await send(context, close: true, done: '${_name.text.trim()} is added',
+        (s) => s.post('/sales/leads', {
+              'title': _name.text.trim(),
+              'customerName': _name.text.trim(),
+              'contactPerson': _person.text.trim(),
+              'contactNo': _phone.text.replaceAll(RegExp(r'\D'), ''),
+              'gstin': _gst.text,
+              'addressLine': _address.text.trim().isEmpty ? null : _address.text.trim(),
+              'town': _town.text.trim(),
+              'district': _district,
+              'pincode': _pin.text,
+              'latitude': _place!.latitude,
+              'longitude': _place!.longitude,
+              'machines': [
+                for (final m in _machines.entries)
+                  {'modelId': ids[m.key], 'quantity': m.value, 'expectedPrice': list[m.key]},
+              ],
+              'customerKind': _competitor ? 'competitor' : 'new',
+              'estimatedValue': worth / 1e7,
+              'assignedTo': _seller?.value,
+            }));
+  }
+
+  Future<Map<String, String>?> _machineIds(Store store) async {
+    try {
+      return {
+        for (final p in rowsOf(await store.get('/sales/products')))
+          '${p['name']}': '${p['id']}',
+      };
+    } on ApiProblem catch (e) {
+      if (mounted) showNote(context, e.text);
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    void again() => setState(() {});
+    return JobPage(
+      title: 'Add a lead',
+      actions: [
+        PrimaryButton('Save lead', icon: Icons.check_rounded, onPressed: _save),
+      ],
+      children: [
+        const GroupTitle('Customer'),
+        LabelField('Company name', _name, onChanged: again,
+            error: _wrong(_name.text.trim().isEmpty, 'Write the company name.')),
+        LabelField('Who do you speak to?', _person, onChanged: again,
+            error: _wrong(_person.text.trim().isEmpty, 'Write a name.')),
+        LabelField('Phone number', _phone, number: true, onChanged: again,
+            error: _wrong(_badPhone, 'A phone number has 10 digits.')),
+        LabelField('GST number', _gst, capitals: true, onChanged: again,
+            hint: '20ABCDE1234F1Z5',
+            error: _wrong(!_gstin.hasMatch(_gst.text),
+                'It has 15 letters and numbers, like 20ABCDE1234F1Z5.')),
+        PillRow(const ['New customer', 'Uses another brand'],
+            selected: _competitor ? 'Uses another brand' : 'New customer',
+            onTap: (v) => setState(() => _competitor = v != 'New customer')),
+        const SizedBox(height: 10),
+        const GroupTitle('Where is the site?'),
+        PickField('Place on the map', _place?.name, icon: Icons.map_outlined,
+            error: _wrong(_place == null, 'Show where the site is.'),
+            onTap: () async {
+              final p = await pickPlace(context);
+              if (p == null) return;
+              setState(() {
+                _place = p;
+                if (p.town.isNotEmpty) _town.text = p.town;
+                if (p.pin.isNotEmpty) _pin.text = p.pin;
+                _district = _known(p.district) ?? _district;
+              });
+            }),
+        LabelField('Building or street (optional)', _address),
+        LabelField('Town or village', _town, onChanged: again,
+            error: _wrong(_town.text.trim().isEmpty, 'Write the town.')),
+        PickField('District', _district,
+            error: _wrong(_district == null, 'Choose the district.'),
+            onTap: () async {
+              final d = await pickDistrict(context);
+              if (d != null) setState(() => _district = d.value);
+            }),
+        LabelField('PIN code', _pin, number: true, onChanged: again,
+            error: _wrong(_badPin, 'A PIN code has 6 digits.')),
+        const GroupTitle('Which machines?'),
+        if (_wrong(_machines.isEmpty, 'Choose at least one machine.') case final w?)
+          Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(w, style: AppText.meta.copyWith(color: AppColors.red))),
+        RowGroup(children: [
+          for (final e in model.prices.entries)
+            CompactRow(
+              leading: const IconTile(Icons.precision_manufacturing_outlined, size: 40),
+              title: e.key,
+              text: '${shortRupees(e.value)} each',
+              trailing: CountStep(_machines[e.key] ?? 0,
+                  name: e.key,
+                  onChanged: (n) => setState(() =>
+                      n == 0 ? _machines.remove(e.key) : _machines[e.key] = n))),
+        ]),
+        const SizedBox(height: 14),
+        LabelField('What is the whole order worth? (optional)', _value, money: true,
+            help: 'Leave it empty to use the price list.'),
+        if (!model.role.visits)
+          PickField('Sales Manager', _seller?.title,
+              error: _wrong(_seller == null, 'Choose who will work on it.'),
+              onTap: () async {
+                final s = await pickSeller(context);
+                if (s != null) setState(() => _seller = s);
+              }),
+      ],
+    );
+  }
+}
+
+/// Minus, a number, plus.
+class CountStep extends StatelessWidget {
+  const CountStep(this.count, {super.key, required this.name, required this.onChanged});
+  final int count;
+  final String name;
+  final ValueChanged<int> onChanged;
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        if (count > 0) ...[
+          IconButton(
+              tooltip: 'One less $name',
+              onPressed: () => onChanged(count - 1),
+              icon: const Icon(Icons.remove_circle_outline_rounded)),
+          Text('$count', style: AppText.section),
+        ],
+        IconButton(
+            tooltip: 'Add $name',
+            onPressed: () => onChanged(count + 1),
+            icon: const Icon(Icons.add_circle_rounded, color: AppColors.navy)),
+      ]);
+}
+
+// ---- Tenders ----
+
+/// Government work somebody has won. Each can become a lead.
+class TendersPage extends StatefulWidget {
+  const TendersPage({super.key, required this.onHelp});
+  final VoidCallback onHelp;
+  @override
+  State<TendersPage> createState() => _TendersPageState();
+}
+
+class _TendersPageState extends State<TendersPage> {
+  int _part = 0;
+  String _query = '';
+  @override
+  Widget build(BuildContext context) => CompactPage(
+        title: 'Tenders',
+        subtitle: 'Builders who won new work',
+        onHelp: widget.onHelp,
+        footer: PrimaryButton('Add a tender',
+            icon: Icons.add_rounded, onPressed: () => open(context, const _AddTender())),
+        children: [
+          SearchField(
+              hint: 'Find a builder or place', onChanged: (q) => setState(() => _query = q)),
+          const SizedBox(height: 10),
+          Loaded(
+              load: (s) async => rowsOf(await s.get('/sales/tenders?limit=200')),
+              builder: (context, all) {
+                final free = all.where((t) => t['lead_id'] == null).toList();
+                final parts = [
+                  free,
+                  free.where((t) => t['is_existing_customer'] == true).toList(),
+                  all.where((t) => t['lead_id'] != null).toList(),
+                ];
+                final found = parts[_part]
+                    .where((t) => '${t['title']} ${t['awardee']} ${t['location']}'
+                        .toLowerCase()
+                        .contains(_query))
+                    .toList();
+                return Parts([
+                  Segments([
+                    ('To give out', parts[0].length),
+                    ('Our customers', parts[1].length),
+                    ('Given', parts[2].length),
+                  ], index: _part, onTap: (i) => setState(() => _part = i)),
+                  const SizedBox(height: 10),
+                  if (found.isEmpty)
+                    const Nothing('No tenders here', 'New ones will show up here',
+                        icon: Icons.public_off_rounded)
+                  else
+                    RowGroup(indent: 66, children: [
+                      for (final t in found)
+                        LinkRow(
+                            Icons.public_rounded,
+                            '${t['awardee']}',
+                            [
+                              if (numOf(t['order_value_cr']) > 0)
+                                shortRupees(numOf(t['order_value_cr']) * 1e7),
+                              '${t['title'] ?? 'No title'}',
+                              if (t['lead_assigned_to'] != null && t['lead_id'] != null) 'given out',
+                            ].join(', '),
+                            tone: t['is_existing_customer'] == true ? Tone.green : Tone.blue,
+                            onTap: () => open(context, _TenderPage(t))),
+                    ]),
+                ]);
+              }),
+        ],
+      );
+}
+
+class _TenderPage extends StatefulWidget {
+  const _TenderPage(this.tender);
+  final Json tender;
+  @override
+  State<_TenderPage> createState() => _TenderPageState();
+}
+
+class _TenderPageState extends State<_TenderPage> {
+  late final _town = TextEditingController(
+      text: textOf(widget.tender['location']).split(',').first);
+  final _pin = TextEditingController();
+  late String? _district = districts
+      .where((d) => textOf(widget.tender['location']).toLowerCase().contains(d.toLowerCase()))
+      .firstOrNull;
+  Choice<String>? _seller;
+  SitePlace? _place;
+  bool _tried = false;
+
+  @override
+  void dispose() {
+    _town.dispose();
+    _pin.dispose();
+    super.dispose();
+  }
+
+  void _give() {
+    setState(() => _tried = true);
+    if (_seller == null || _place == null || _district == null || _town.text.trim().isEmpty || _pin.text.length != 6) {
+      return showNote(context, 'Please fill in the boxes marked in red.');
+    }
+    send(context, close: true, done: 'Given to ${_seller!.title}',
+        (s) => s.post('/sales/leads/assign', {
+              'tenderId': widget.tender['id'],
+              'assignedTo': _seller!.value,
+              'district': _district,
+              'town': _town.text.trim(),
+              'pincode': _pin.text,
+              'latitude': _place!.latitude,
+              'longitude': _place!.longitude,
+            }));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tender, given = t['lead_id'] != null;
+    // The desk loads tenders; a manager with the right gives them out.
+    final may = SampleScope.of(context).may('sales.assign_lead') && !given;
+    return JobPage(
+      title: 'Tender',
+      actions: [
+        if (may) PrimaryButton('Give it out', icon: Icons.send_rounded, onPressed: _give),
+      ],
+      children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+            child: Text('${t['awardee']}', style: AppText.pageTitle)),
+        if (t['is_existing_customer'] == true)
+          const Notice(Icons.verified_rounded, 'They already bought from us.',
+              tone: Tone.green),
+        FactCard([
+          ('Work', textOf(t['title'])),
+          ('Office', textOf(t['division'])),
+          ('Value', numOf(t['order_value_cr']) == 0
+              ? '' : shortRupees(numOf(t['order_value_cr']) * 1e7)),
+          ('Place', textOf(t['location'])),
+          ('Won on', plainDate(t['order_date'])),
+          ('Speak to', textOf(t['contact_person'])),
+        ]),
+        if (textOf(t['contact_no']).isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            RoundAction(Icons.call_rounded, 'Call',
+                onTap: () => callPerson(context, '${t['awardee']}', '${t['contact_no']}')),
+            RoundAction(Icons.chat_rounded, 'WhatsApp',
+                onTap: () => messagePerson(context, '${t['awardee']}', '${t['contact_no']}')),
+          ]),
+        ],
+        if (given)
+          const Padding(
+              padding: EdgeInsets.only(top: 14),
+              child: Notice(Icons.check_circle_rounded, 'This is a lead now. See Leads.',
+                  tone: Tone.blue)),
+        if (may) ...[
+          const GroupTitle('Give it to a Sales Manager'),
+          PickField('Who?', _seller?.title,
+              error: _tried && _seller == null ? 'Choose a person.' : null,
+              onTap: () async {
+                final s = await pickSeller(context);
+                if (s != null) setState(() => _seller = s);
+              }),
+          PickField('Place on the map', _place?.name, icon: Icons.map_outlined,
+              error: _tried && _place == null ? 'Show where the site is.' : null,
+              onTap: () async {
+                final p = await pickPlace(context);
+                if (p == null) return;
+                setState(() {
+                  _place = p;
+                  if (p.town.isNotEmpty) _town.text = p.town;
+                  if (p.pin.isNotEmpty) _pin.text = p.pin;
+                  _district = _known(p.district) ?? _district;
+                });
+              }),
+          LabelField('Town or village', _town),
+          PickField('District', _district,
+              error: _tried && _district == null ? 'Choose the district.' : null,
+              onTap: () async {
+                final d = await pickDistrict(context);
+                if (d != null) setState(() => _district = d.value);
+              }),
+          LabelField('PIN code', _pin, number: true, onChanged: () => setState(() {}),
+              error: _tried && _pin.text.length != 6 ? 'A PIN code has 6 digits.' : null),
+        ],
+      ],
+    );
+  }
+}
+
+class _AddTender extends StatefulWidget {
+  const _AddTender();
+  @override
+  State<_AddTender> createState() => _AddTenderState();
+}
+
+class _AddTenderState extends State<_AddTender> {
+  final _boxes = {
+    for (final k in ['awardee', 'title', 'division', 'location', 'order_value_cr',
+      'contact_person', 'contact_no'])
+      k: TextEditingController(),
+  };
+
+  @override
+  void dispose() {
+    for (final c in _boxes.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _boxes['awardee']!.text.trim().isNotEmpty;
+    Widget box(String key, String label, {bool number = false}) =>
+        LabelField(label, _boxes[key]!, number: number, onChanged: () => setState(() {}));
+    return JobPage(title: 'Add a tender', actions: [
+      PrimaryButton(ready ? 'Save tender' : 'Write who won it',
+          onPressed: !ready
+              ? null
+              : () => send(context, close: true, done: 'Tender added',
+                  (s) => s.post('/sales/tenders', {
+                        for (final e in _boxes.entries)
+                          if (e.value.text.trim().isNotEmpty) e.key: e.value.text.trim(),
+                      }))),
+    ], children: [
+      box('awardee', 'Which builder won it?'),
+      box('title', 'What is the work?'),
+      box('division', 'Which office gave it?'),
+      box('location', 'Where?'),
+      box('order_value_cr', 'Value in crore', number: true),
+      box('contact_person', 'Who to speak to'),
+      box('contact_no', 'Phone number', number: true),
+    ]);
+  }
+}
+
+// ---- Customers ----
+
+class CustomersPage extends StatefulWidget {
+  const CustomersPage({super.key, required this.onHelp});
+  final VoidCallback onHelp;
+  @override
+  State<CustomersPage> createState() => _CustomersPageState();
+}
+
+class _CustomersPageState extends State<CustomersPage> {
+  String _query = '';
+  @override
+  Widget build(BuildContext context) => CompactPage(
+        title: 'Customers',
+        subtitle: 'Everyone who bought from us',
+        onHelp: widget.onHelp,
+        footer: !SampleScope.of(context).may('customers.manage_master')
+            ? null
+            : PrimaryButton('Add a customer',
+                icon: Icons.add_rounded, onPressed: () => open(context, const _AddCustomer())),
+        children: [
+          SearchField(
+              hint: 'Find a customer, place or machine',
+              onChanged: (q) => setState(() => _query = q)),
+          const SizedBox(height: 10),
+          Loaded(
+              load: (s) async => rowsOf(await s.get('/sales/customer-directory')),
+              builder: (context, all) {
+                final found = all
+                    .where((c) => '${c['name']} ${c['district']} ${c['contactPerson']} ${c['models']}'
+                        .toLowerCase()
+                        .contains(_query))
+                    .toList();
+                num sum(String k) => all.fold(0, (s, c) => s + numOf(c[k]));
+                return Parts([
+                  AppCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: SumRow('${all.length} customers, ${sum('machines')} machines',
+                        shortRupees(sum('totalAmount'))),
+                  ),
+                  const SizedBox(height: 10),
+                  if (found.isEmpty)
+                    const Nothing('No customers here', 'Try another word')
+                  else
+                    RowGroup(indent: 66, children: [
+                      for (final c in found)
+                        LinkRow(Icons.apartment_rounded, '${c['name']}',
+                            [
+                              if (textOf(c['district']).isNotEmpty) '${c['district']}',
+                              numOf(c['machines']) == 0
+                                  ? 'nothing bought yet'
+                                  : '${c['machines']} bought, ${shortRupees(numOf(c['totalAmount']))}',
+                            ].join(', '),
+                            leading: Monogram('${c['name']}', size: 40),
+                            onTap: () => open(context, _CustomerRecord(c))),
+                    ]),
+                ]);
+              }),
+        ],
+      );
+}
+
+class _CustomerRecord extends StatelessWidget {
+  const _CustomerRecord(this.customer);
+  final Json customer;
+  @override
+  Widget build(BuildContext context) {
+    final c = customer, name = '${c['name']}', phone = c['contactNo'] as String?;
+    return JobPage(title: 'Customer', actions: const [], children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
+        child: Row(children: [
+          Monogram(name, size: 54),
+          const SizedBox(width: 14),
+          Expanded(child: Text(name, style: AppText.pageTitle)),
+        ]),
+      ),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        RoundAction(Icons.call_rounded, 'Call', onTap: () => callPerson(context, name, phone)),
+        RoundAction(Icons.chat_rounded, 'WhatsApp',
+            onTap: () => messagePerson(context, name, phone)),
+        RoundAction(Icons.directions_rounded, 'Directions',
+            onTap: () => showTheWay(context, '$name, ${textOf(c['district'])}')),
+      ]),
+      const SizedBox(height: 14),
+      FactCard([
+        ('Speak to', textOf(c['contactPerson'])),
+        ('District', textOf(c['district'])),
+        ('Machines', '${c['machines']}'),
+        ('Paid in all', numOf(c['totalAmount']) == 0 ? '' : rupees(numOf(c['totalAmount']))),
+      ]),
+      const GroupTitle('What they bought'),
+      Loaded(
+          load: (s) async => rowsOf(await s.get('/sales/customers/${c['id']}/sales')),
+          builder: (context, bought) => PurchaseList(bought)),
+    ]);
+  }
+}
+
+/// Machines a customer bought, newest first.
+class PurchaseList extends StatelessWidget {
+  const PurchaseList(this.rows, {super.key});
+  final List<Json> rows;
+  @override
+  Widget build(BuildContext context) => rows.isEmpty
+      ? const Nothing('Nothing bought yet', 'Orders will show up here',
+          icon: Icons.receipt_long_outlined)
+      : RowGroup(indent: 66, children: [
+          for (final r in rows)
+            CompactRow(
+                leading: const IconTile(Icons.receipt_long_outlined, tone: Tone.green, size: 40),
+                title: '${r['modelName'] ?? r['model'] ?? 'Machine'}',
+                text: [
+                  if (numOf(r['amount']) > 0) shortRupees(numOf(r['amount'])),
+                  if (r['invoiceDate'] != null) plainDate(r['invoiceDate']),
+                  if (r['invoiceNo'] != null) 'invoice ${r['invoiceNo']}',
+                ].join(', ')),
+        ]);
+}
+
+class _AddCustomer extends StatefulWidget {
+  const _AddCustomer();
+  @override
+  State<_AddCustomer> createState() => _AddCustomerState();
+}
+
+class _AddCustomerState extends State<_AddCustomer> {
+  final _name = TextEditingController(), _person = TextEditingController(),
+      _phone = TextEditingController(), _place = TextEditingController();
+
+  @override
+  void dispose() {
+    for (final c in [_name, _person, _phone, _place]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = _name.text.trim().isNotEmpty;
+    String? say(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    return JobPage(title: 'Add a customer', actions: [
+      PrimaryButton(ready ? 'Save customer' : 'Write the company name',
+          onPressed: !ready
+              ? null
+              : () => send(context, close: true, done: 'Customer added',
+                  (s) => s.post('/sales/customers', {
+                        'name': say(_name), 'contactPerson': say(_person),
+                        'contactNo': say(_phone), 'location': say(_place),
+                      }))),
+    ], children: [
+      const Notice(Icons.info_outline_rounded,
+          'Somebody who wants a machine now? Add a lead instead.', tone: Tone.blue),
+      LabelField('Company name', _name, onChanged: () => setState(() {})),
+      LabelField('Who to speak to', _person),
+      LabelField('Phone number', _phone, number: true),
+      LabelField('Town and district', _place),
+    ]);
+  }
+}

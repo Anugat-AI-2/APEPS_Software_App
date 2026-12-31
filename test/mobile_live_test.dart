@@ -20,6 +20,10 @@ class _Server {
       'userId': 'me', 'name': 'Test Person',
       'memberships': [{'unitName': 'North'}],
     },
+    '/auth/onboarding': {
+      'termsVersion': '1', 'termsAccepted': true, 'identityConfirmed': true,
+      'passwordPending': false, 'passwordOverdue': false,
+    },
     '/tasks': {'rows': <Object>[]},
     '/hr/admin/employees': [
       {'id': 'me', 'name': 'Test Person', 'role_code': 'hr_manager', 'unit_name': null},

@@ -2,9 +2,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'accounts.dart';
 import 'dates.dart';
 import 'jobs.dart';
 import 'roles.dart';
+import 'sample_store.dart';
+import 'store.dart';
 import 'theme.dart';
 
 /// Made-up data for the design samples. Nothing here is a real customer, and
@@ -24,7 +27,10 @@ enum LeadStep {
 }
 
 /// The one thing a lead needs from the person holding the phone.
-enum LeadNeed { bookVisit, redoVisit, askQuotation, shareQuotation, logVisit, nothing }
+enum LeadNeed {
+  bookVisit, redoVisit, askQuotation, shareQuotation, logVisit, finalPrice, handOver,
+  bankOrder, nothing
+}
 
 class Lead {
   Lead({
@@ -38,13 +44,28 @@ class Lead {
     required this.need,
     required this.next,
     this.visitTime,
+    this.phone,
   });
 
+  /// What the server calls it.
+  String get id => customer;
+
+  /// Null when nobody has written it down.
+  final String? phone;
+
+  /// Where the site is, for the map.
+  String get mapPlace => place;
+
+  /// Finance still waits for part of the money.
+  bool get owes => false;
+
+  /// Who works on it. Null in the samples.
+  String? get owner => null;
   final String customer, contact, place, machine, value;
 
   /// The same value in lakh, for adding up.
   final int lakh;
-  final LeadStep step;
+  LeadStep step;
   LeadNeed need;
 
   /// What a new quotation starts with.
@@ -80,6 +101,9 @@ class TaskItem {
   /// Minutes after midnight, when it has a time today.
   final int? minutes;
   bool done = false;
+
+  /// What the server calls it.
+  String get id => title;
 }
 
 class WorkChoice {
@@ -91,7 +115,7 @@ class WorkChoice {
 class WorkItem {
   WorkItem(this.page, this.kind, this.title, this.text, this.button, this.choices,
       {this.facts = const [], this.icon, this.late = false, this.job, this.onDone,
-      this.send, this.whyNot = const []});
+      this.send, this.whyNot = const [], this.paper});
   final AppPage page;
   final String kind, title, text, button;
 
@@ -114,6 +138,9 @@ class WorkItem {
 
   /// When not empty, a no needs one of these reasons.
   final List<String> whyNot;
+
+  /// Opens the PDF this is about. Gives back what went wrong, or null.
+  final Future<String?> Function()? paper;
   String? result;
 }
 
@@ -137,6 +164,21 @@ class PdfFile {
   const PdfFile(this.name, [this.bytes]);
   final String name;
   final Uint8List? bytes;
+}
+
+/// A point on the map, with what is known about it.
+class SitePlace {
+  const SitePlace(this.name, this.latitude, this.longitude,
+      {this.town = '', this.district = '', this.pin = ''});
+  final String name, town, district, pin;
+  final double latitude, longitude;
+}
+
+/// A photo or PDF of somebody's own paper.
+class PaperFile {
+  const PaperFile(this.name, this.type, this.bytes);
+  final String name, type;
+  final Uint8List bytes;
 }
 
 /// One number on Home.
@@ -168,13 +210,16 @@ class Facts {
 
 /// Something with a day and a time in the Calendar.
 class DayEvent {
-  DayEvent(this.day, this.minutes, this.title, this.detail, {this.lead});
+  DayEvent(this.day, this.minutes, this.title, this.detail, {this.lead, this.meeting});
   final DateTime day;
 
   /// Minutes after midnight, so a day can be put in order. -1 is any time.
   final int minutes;
   final String title, detail;
   final Lead? lead;
+
+  /// The server's meeting, when somebody can change or call it off.
+  final Map<String, dynamic>? meeting;
   bool done = false;
 
   /// What became of a visit that was made.
@@ -189,12 +234,101 @@ class DayEvent {
 class SampleModel extends ChangeNotifier {
   bool get isLive => false;
 
+  /// Where the newer pages read and write.
+  late final Store store = SampleStore(this);
+
+  /// Goes up when something was saved, so open pages load again.
+  int saves = 0;
+
+  /// Runs [work] and says null when it is saved, else what to tell the person.
+  Future<String?> send(Future<void> Function(Store) work) async {
+    try {
+      await work(store);
+    } on ApiProblem catch (e) {
+      return e.text;
+    }
+    saves++;
+    notifyListeners();
+    return null;
+  }
+
+  /// The server's names for what a role may do.
+  bool may(String what) => _mayDo[what]?.contains(role) ?? false;
+  static const _sellers = {AppRole.salesManager, AppRole.coordinator, AppRole.gmSales, AppRole.ceo};
+  static const _bosses = {AppRole.gmSales, AppRole.ceo};
+  static const _mayDo = {
+    'sales.create_lead': _sellers,
+    'sales.assign_lead': {AppRole.salesManager, AppRole.coordinator, AppRole.gmSales},
+    'sales.manage_prices': {..._bosses, AppRole.finance},
+    'sales.manage_gst': {..._bosses, AppRole.finance},
+    'sales.set_targets': _bosses,
+    'sales.manage_tenders': {..._bosses, AppRole.coordinator},
+    'customers.manage_master': {..._bosses, AppRole.coordinator},
+    'leave.configure': {AppRole.hr, AppRole.ceo},
+    'tasks.assign': {AppRole.salesManager, AppRole.gmSales, AppRole.finance, AppRole.hr,
+      AppRole.ceo},
+  };
+
+  /// Notifications not read yet.
+  int get unread =>
+      rowsOf((store as SampleStore).notifications).where((n) => n['read'] != true).length;
+
+  /// Null on a test server, where "View as" says who is asking.
+  Accounts? get accounts => _accounts;
+  final _accounts = SampleAccounts();
+  bool get canViewAs => true;
+
+  /// Signed in, but the administrator has given no role yet.
+  bool get waitsForRole => false;
+
+  /// Set until a new person has gone through the welcome pages.
+  Welcome? welcome;
+
+  /// Records one step of the welcome: identity, terms or password-skipped.
+  Future<String?> welcomeStep(String step) async => null;
+  void finishWelcome() {
+    welcome = null;
+    setTouring(true);
+  }
+
+  /// Tells the administrators, and signs out.
+  Future<String?> notMe() async {
+    await signOut();
+    return null;
+  }
+
+  Future<String?> changePassword(String now, String next) async => null;
+
+  /// Asks the phone for notifications, location or camera.
+  Future<bool> allow(String what) async => true;
+
+  /// Writes down what a person says, until they stop. Null when it cannot.
+  Future<String?> listen(ValueChanged<String> soFar) async {
+    soFar('What is planned for today?');
+    return 'What is planned for today?';
+  }
+
+  /// A page of the website, such as the terms. Empty in the samples.
+  String webPage(String name) => '';
+
+  /// After the sign-in page.
+  void signedInNow() => notifyListeners();
+  Future<void> signOut() async {
+    await accounts?.signOut();
+    tab = 0;
+    notifyListeners();
+  }
+
   /// Null when it is not known.
   double? get leaveLeft => 8;
   String get person => role.person;
+
+  /// The server's id of this person.
+  String get personId => role.person;
   String get place => role.place;
   List<Staff> get team => staff;
-  Map<String, int> get prices => machinePrices;
+  late final Map<String, int> _prices = {...machinePrices};
+  Map<String, int> get prices => _prices;
   List<Period> get numbers => periods;
   List<String> get machineNames => prices.keys.toList();
 
@@ -208,10 +342,22 @@ class SampleModel extends ChangeNotifier {
   Future<PdfFile?> choosePdf(String customer) async =>
       PdfFile('${customer.split(' ').first}-quotation.pdf');
 
+  /// Both throw an ApiProblem with words to show.
+  Future<SitePlace> hereNow() async =>
+      const SitePlace('Where you are now', 23.3441, 85.3096);
+  Future<List<SitePlace>> findPlaces(String words) async => [
+        SitePlace('$words, Ranchi', 23.16, 85.59,
+            town: words, district: 'Ranchi', pin: '835204'),
+      ];
+
+  /// [from] is camera, gallery or pdf.
+  Future<PaperFile?> choosePaper(String from, String name) async =>
+      PaperFile('$name.jpg', 'image/jpeg', Uint8List(0));
+
   /// Where the photo of a visit can be seen. Null shows the drawing.
   Future<String?> photoOf(VisitProof proof) async => null;
   Future<String?> openPaper(JoiningPapers of, String paper) async =>
-      'In the finished app this opens the $paper.';
+      'These are samples, so there is no $paper to open.';
 
   /// The same lead after the list was loaded again.
   Lead leadNow(Lead l) => l;
@@ -266,8 +412,8 @@ class SampleModel extends ChangeNotifier {
       next: 'Waiting for the GM to check the bank\'s order'),
   ];
 
-  List<TaskItem> get tasks => _tasks[role]!;
-  List<DayEvent> get events => _events[role]!;
+  List<TaskItem> get tasks => _tasks[role] ??= [];
+  List<DayEvent> get events => _events[role] ??= [];
 
   final List<TaskItem> _visitTasks = [
     TaskItem('Send machine photos to Mahanadi Infra', 'From Meera, GM Sales',
@@ -338,7 +484,8 @@ class SampleModel extends ChangeNotifier {
     return null;
   }
 
-  List<WorkItem> get allWork => _work[role]!;
+  List<WorkItem> get allWork =>
+      _work[role == AppRole.financeStaff ? AppRole.finance : role] ?? const [];
   List<WorkItem> workOn(AppPage page) =>
       allWork.where((w) => w.page == page).toList();
   List<WorkItem> get openWork => [
@@ -511,10 +658,60 @@ class SampleModel extends ChangeNotifier {
   Future<String?> quotationShared(Lead l) async {
     quoteOf(l)?.status = QuoteStatus.shared;
     l
-      ..need = LeadNeed.nothing
-      ..next = 'Quotation shared. Call in 2 days to follow up';
+      ..need = LeadNeed.finalPrice
+      ..next = 'Quotation shared. Agree on the final price';
     notifyListeners();
     return null;
+  }
+
+  // ---- From the final price to the order ----
+
+  Future<String?> agreePrice(Lead l) async {
+    _move(l, LeadNeed.handOver, 'Final price agreed. Hand it to Finance', LeadStep.price);
+    return null;
+  }
+
+  /// No [amount] means a bank pays for it.
+  Future<String?> handOver(Lead l, {int? amount, DateTime? day}) async {
+    if (amount == null) {
+      _move(l, LeadNeed.bankOrder, 'Add the bank\'s order when it comes', LeadStep.finance);
+      return null;
+    }
+    final d = Deal(customer: l.customer, machine: l.machine, dealership: 'Raipur',
+        by: person, price: l.lakh * 100000, expected: amount, step: DealStep.advance);
+    deals.add(d);
+    _work[AppRole.finance]!.add(_dealItem(1, d));
+    _move(l, LeadNeed.nothing, 'Waiting for Finance to confirm the advance',
+        LeadStep.finance);
+    return null;
+  }
+
+  Future<String?> addBankOrder(Lead l, PdfFile order) async {
+    _work[AppRole.gmSales]!.add(WorkItem(AppPage.approvals, 'Bank orders', l.customer,
+        '${l.value}, added by $person', 'Open', _yesNo,
+        facts: [('Machine', l.machine), ('Value', l.value), ('Paper', order.name)],
+        onDone: (yes, _) => yes
+            ? _move(l, LeadNeed.nothing, 'The GM approved the bank\'s order. Order won',
+                LeadStep.won)
+            : _move(l, LeadNeed.bankOrder, 'The bank\'s order was sent back. Add it again',
+                LeadStep.finance)));
+    _move(l, LeadNeed.nothing, 'Waiting for the GM to check the bank\'s order',
+        LeadStep.finance);
+    return null;
+  }
+
+  Future<String?> loseLead(Lead l, String why) async {
+    leads.remove(l);
+    notifyListeners();
+    return null;
+  }
+
+  void _move(Lead l, LeadNeed need, String next, LeadStep step) {
+    l
+      ..need = need
+      ..next = next
+      ..step = step;
+    notifyListeners();
   }
 
   void finishGuide(String id) {
@@ -603,6 +800,7 @@ class SampleModel extends ChangeNotifier {
           '₹2.40 Cr, added by Rajat Sharma', 'Open', _yesNo,
           facts: [('Machine', '1 crusher plant'), ('Price', '₹2.40 Cr'),
             ('Added by', 'Rajat Sharma')],
+          paper: () async => 'These are samples, so there is no PDF to open.',
           onDone: (yes, _) {
             if (!yes) return;
             final d = deals.firstWhere((d) => d.customer == 'Arpa Aggregates');
@@ -659,6 +857,16 @@ class SampleModel extends ChangeNotifier {
           'Was due yesterday', TaskGroup.late),
       TaskItem('Match the bank statement', 'Added by you', 'Today, 3:00 pm',
           TaskGroup.today, 15 * 60),
+    ],
+    AppRole.financeStaff: [
+      TaskItem('File the Hasdeo invoice', 'From Vikram, Finance', 'Today, 4:00 pm',
+          TaskGroup.today, 16 * 60),
+    ],
+    AppRole.staff: [
+      TaskItem('Service the mixer at Siltara', 'From Meera, GM Sales', 'Today, 2:00 pm',
+          TaskGroup.today, 14 * 60),
+      TaskItem('Count the spare filters', 'Added by you', shortDate(inDays(1)),
+          TaskGroup.later),
     ],
     AppRole.hr: [
       TaskItem('Call Anjali about joining day', 'Added by you', 'Today, 12:30 pm',
@@ -745,7 +953,7 @@ class SampleModel extends ChangeNotifier {
           const Stat('Visits', '52', ' / 80', 52 / 80, amber, 'team, this month',
               AppPage.sales),
         ],
-      AppRole.finance => [
+      AppRole.finance || AppRole.financeStaff => [
           leftStat('Payments', AppPage.payments),
           const Stat('Received', '₹4.6', ' Cr', .7, green, 'this month',
               AppPage.payments),
@@ -763,12 +971,13 @@ class SampleModel extends ChangeNotifier {
               AppPage.analytics),
           leftStat('Approvals', AppPage.approvals),
         ],
+      AppRole.staff => [work],
     };
   }
 
   /// Lists to read under the work.
   List<Facts> get facts => switch (role) {
-        AppRole.salesManager => const [],
+        AppRole.salesManager || AppRole.staff => const [],
         AppRole.coordinator => const [
             Facts('New tenders', [
               Fact('Road widening, Dhamtari', '₹42 Cr', 'Public Works, not given to anyone'),
@@ -782,7 +991,7 @@ class SampleModel extends ChangeNotifier {
               Fact('Sunil Dewangan', '8 / 20', 'visits, 1 machine sold', part: .4, warn: true),
             ]),
           ],
-        AppRole.finance => [
+        AppRole.finance || AppRole.financeStaff => [
             Facts('Still to come, by dealership', [
               for (final place in {for (final d in deals) d.dealership})
                 Fact(place,

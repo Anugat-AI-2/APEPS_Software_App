@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../compact.dart';
+import '../components.dart';
+import '../kit.dart';
 import '../lead_widgets.dart';
 import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'help_page.dart';
+import 'lead_form_page.dart';
 
 /// Every customer, with the ones waiting on you first.
 class SalesTab extends StatefulWidget {
@@ -52,6 +55,10 @@ class _SalesTabState extends State<SalesTab> {
       title: widget.title,
       subtitle: '${model.leads.length} customers',
       onHelp: () => openHelp(context),
+      footer: !model.may('sales.create_lead')
+          ? null
+          : PrimaryButton('Add a lead',
+              icon: Icons.add_rounded, onPressed: () => open(context, const AddLeadPage())),
       children: [
         _Pipeline(model.leads),
         const SizedBox(height: 10),

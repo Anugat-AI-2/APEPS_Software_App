@@ -1,0 +1,694 @@
+import 'package:flutter/material.dart';
+
+import '../compact.dart';
+import '../components.dart';
+import '../job_widgets.dart';
+import '../jobs.dart';
+import '../kit.dart';
+import '../sample_data.dart';
+import '../store.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+String _monthAsk(DateTime m) => 'year=${m.year}&month=${m.month}';
+
+/// What one more machine pays, by how many were sold in the month.
+class _Tiers extends StatelessWidget {
+  const _Tiers(this.tiers, {this.sold});
+  final List<Json> tiers;
+
+  /// Marks the step this many machines reach.
+  final int? sold;
+  @override
+  Widget build(BuildContext context) => tiers.isEmpty
+      ? const Nothing('No incentive is set yet', 'Your GM decides it',
+          icon: Icons.redeem_outlined)
+      : RowGroup(indent: 66, children: [
+          for (final t in tiers)
+            CompactRow(
+                leading: IconTile(Icons.redeem_outlined,
+                    tone: _here(t) ? Tone.green : Tone.grey, size: 40),
+                title: '${rupees(numOf(t['incentive_per_unit']))} for each machine',
+                text: '${t['max_units'] == null ? '${t['min_units']} or more' : '${t['min_units']} to ${t['max_units']}'} in a month'
+                    '${_here(t) ? ', you are here' : ''}'),
+        ]);
+
+  bool _here(Json t) => sold != null && sold! >= numOf(t['min_units']) &&
+      (t['max_units'] == null || sold! <= numOf(t['max_units']));
+}
+
+class _Earned extends StatelessWidget {
+  const _Earned(this.rows);
+  final List<Json> rows;
+  @override
+  Widget build(BuildContext context) => rows.isEmpty
+      ? const Nothing('Nothing earned yet', 'It shows up when an order is won and paid')
+      : RowGroup(indent: 66, children: [
+          for (final r in rows)
+            CompactRow(
+                leading: const IconTile(Icons.currency_rupee_rounded, tone: Tone.green, size: 40),
+                title: rupees(numOf(r['incentive_earned'])),
+                text: '${r['employee_name']}, ${plainDate(r['date_earned'])}, '
+                    '${r['status'] == 'paid' ? 'paid' : 'not paid yet'}'),
+        ]);
+}
+
+/// A Sales Manager's own month.
+class TargetsPage extends StatefulWidget {
+  const TargetsPage({super.key, required this.onHelp});
+  final VoidCallback onHelp;
+  @override
+  State<TargetsPage> createState() => _TargetsPageState();
+}
+
+class _TargetsPageState extends State<TargetsPage> {
+  DateTime _month = thisMonth;
+  @override
+  Widget build(BuildContext context) => CompactPage(
+        title: 'Targets',
+        subtitle: 'Machines and visits per month',
+        onHelp: widget.onHelp,
+        children: [
+          MonthSwitch(_month, ahead: 1, onChanged: (m) => setState(() => _month = m)),
+          Loaded(
+              about: _month,
+              load: (s) => Future.wait([
+                    s.get('/sales/monthly-targets?${_monthAsk(_month)}'),
+                    s.get('/sales/incentive-tiers'),
+                    s.get('/sales/incentives'),
+                  ]),
+              builder: (context, all) {
+                final t = rowsOf(all[0]).firstOrNull;
+                return Parts([
+                  if (t == null)
+                    const Nothing('No target is set', 'Your GM sets one for each month',
+                        icon: Icons.flag_outlined)
+                  else
+                    AppCard(
+                      child: Parts([
+                        GoalRow('Machines sold', numOf(t['achievedUnits']),
+                            numOf(t['unitsTarget']), color: AppColors.green),
+                        GoalRow('Visits that count', numOf(t['achievedVisits']),
+                            numOf(t['visitsTarget'])),
+                        const SizedBox(height: 4),
+                        Text(_left(t), style: AppText.meta),
+                      ]),
+                    ),
+                  const GroupTitle('Incentive'),
+                  _Tiers(rowsOf(all[1]), sold: t == null ? null : numOf(t['achievedUnits']).toInt()),
+                  const GroupTitle('What you earned'),
+                  _Earned(rowsOf(all[2])),
+                ]);
+              }),
+        ],
+      );
+
+  static String _left(Json t) {
+    final units = numOf(t['unitsTarget']) - numOf(t['achievedUnits']);
+    final visits = numOf(t['visitsTarget']) - numOf(t['achievedVisits']);
+    return units <= 0 && visits <= 0
+        ? 'You reached both targets. Well done!'
+        : 'Still to do: ${[
+            if (units > 0) '$units ${units == 1 ? 'machine' : 'machines'}',
+            if (visits > 0) '$visits ${visits == 1 ? 'visit' : 'visits'}',
+          ].join(' and ')}.';
+  }
+}
+
+/// The sales team, how each one is doing, and what they should reach.
+class TeamPage extends StatefulWidget {
+  const TeamPage({super.key, required this.onHelp});
+  final VoidCallback onHelp;
+  @override
+  State<TeamPage> createState() => _TeamPageState();
+}
+
+class _TeamPageState extends State<TeamPage> {
+  DateTime _month = thisMonth;
+  @override
+  Widget build(BuildContext context) => CompactPage(
+        title: 'Team and targets',
+        subtitle: 'Tap a person to set their target',
+        onHelp: widget.onHelp,
+        children: [
+          MonthSwitch(_month, ahead: 2, onChanged: (m) => setState(() => _month = m)),
+          Loaded(
+              about: _month,
+              load: (s) => Future.wait([
+                    s.get('/sales/monthly-targets?${_monthAsk(_month)}'),
+                    s.get('/sales/team-users'),
+                    s.get('/sales/incentive-tiers'),
+                    s.get('/sales/incentives'),
+                  ]),
+              builder: (context, all) {
+                final targets = rowsOf(all[0]), people = rowsOf(all[1]);
+                final others = people
+                    .where((p) => !targets.any((t) => t['employeeId'] == p['id']))
+                    .toList();
+                num sum(String k) => targets.fold(0, (s, t) => s + numOf(t[k]));
+                return Parts([
+                  AppCard(
+                    child: Parts([
+                      GoalRow('Machines, whole team', sum('achievedUnits'), sum('unitsTarget'),
+                          color: AppColors.green),
+                      GoalRow('Visits, whole team', sum('achievedVisits'), sum('visitsTarget')),
+                    ]),
+                  ),
+                  const GroupTitle('Who has a target'),
+                  RowGroup(indent: 66, children: [
+                    for (final t in targets)
+                      LinkRow(Icons.person_rounded, '${t['employeeName']}',
+                          '${t['achievedUnits']} of ${t['unitsTarget']} machines, '
+                          '${t['achievedVisits']} of ${t['visitsTarget']} visits',
+                          leading: Monogram('${t['employeeName']}', size: 40),
+                          onTap: () => open(context, _PersonTarget(t,
+                              people.where((p) => p['id'] == t['employeeId']).firstOrNull,
+                              _month))),
+                  ]),
+                  if (others.isNotEmpty) ...[
+                    const GroupTitle('Others on the team'),
+                    RowGroup(indent: 66, children: [
+                      for (final p in others)
+                        LinkRow(Icons.call_rounded, '${p['name']}',
+                            '${roleName('${p['role']}')}, ${textOf(p['location'])}',
+                            leading: Monogram('${p['name']}', size: 40),
+                            onTap: () => callPerson(context, '${p['name']}', p['phone'] as String?)),
+                    ]),
+                  ],
+                  GroupTitle('Incentive',
+                      action: SampleScope.of(context).may('sales.set_targets') ? 'Change' : null,
+                      onAction: () => open(context, _TierPage(rowsOf(all[2])))),
+                  _Tiers(rowsOf(all[2])),
+                  const GroupTitle('Earned by the team'),
+                  _Earned(rowsOf(all[3])),
+                ]);
+              }),
+        ],
+      );
+}
+
+class _PersonTarget extends StatefulWidget {
+  const _PersonTarget(this.target, this.person, this.month);
+  final Json target;
+  final Json? person;
+  final DateTime month;
+  @override
+  State<_PersonTarget> createState() => _PersonTargetState();
+}
+
+class _PersonTargetState extends State<_PersonTarget> {
+  late final _units = TextEditingController(text: '${widget.target['unitsTarget']}');
+  late final _visits = TextEditingController(text: '${widget.target['visitsTarget']}');
+
+  @override
+  void dispose() {
+    _units.dispose();
+    _visits.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.target, name = '${t['employeeName']}';
+    final phone = widget.person?['phone'] as String?;
+    final units = int.tryParse(_units.text), visits = int.tryParse(_visits.text);
+    return JobPage(
+      title: name,
+      actions: [
+        if (SampleScope.of(context).may('sales.set_targets'))
+          PrimaryButton('Save target', icon: Icons.check_rounded,
+              onPressed: units == null || visits == null
+                  ? null
+                  : () => send(context, close: true, done: 'Target saved for $name',
+                      (s) => s.post('/sales/monthly-targets', {
+                            'employeeId': t['employeeId'], 'year': widget.month.year,
+                            'month': widget.month.month, 'unitsTarget': units,
+                            'visitsTarget': visits,
+                          }))),
+      ],
+      children: [
+        Row(children: [
+          RoundAction(Icons.call_rounded, 'Call', onTap: () => callPerson(context, name, phone)),
+          RoundAction(Icons.chat_rounded, 'WhatsApp',
+              onTap: () => messagePerson(context, name, phone)),
+        ]),
+        GroupTitle(monthName(widget.month)),
+        AppCard(
+          child: Parts([
+            GoalRow('Machines', numOf(t['achievedUnits']), numOf(t['unitsTarget']),
+                color: AppColors.green),
+            GoalRow('Visits', numOf(t['achievedVisits']), numOf(t['visitsTarget'])),
+          ]),
+        ),
+        const GroupTitle('Target for this month'),
+        LabelField('Machines to sell', _units, number: true, onChanged: () => setState(() {})),
+        LabelField('Visits to make', _visits, number: true, onChanged: () => setState(() {})),
+      ],
+    );
+  }
+}
+
+class _TierPage extends StatefulWidget {
+  const _TierPage(this.tiers);
+  final List<Json> tiers;
+  @override
+  State<_TierPage> createState() => _TierPageState();
+}
+
+class _TierPageState extends State<_TierPage> {
+  /// From how many machines, and what each one pays.
+  late final List<(TextEditingController, TextEditingController)> _steps = [
+    for (final t in widget.tiers.isEmpty
+        ? const [{'min_units': 1, 'incentive_per_unit': ''}]
+        : widget.tiers)
+      (TextEditingController(text: '${t['min_units']}'),
+          TextEditingController(text: t['incentive_per_unit'] == ''
+              ? '' : groupDigits('${numOf(t['incentive_per_unit']).round()}'))),
+  ];
+
+  @override
+  void dispose() {
+    for (final (a, b) in _steps) {
+      a.dispose();
+      b.dispose();
+    }
+    super.dispose();
+  }
+
+  void _save() {
+    final rows = [
+      for (final (from, pays) in _steps) (int.tryParse(from.text), moneyIn(pays)),
+    ];
+    if (rows.any((r) => r.$1 == null || r.$1! < 1 || r.$2 == null)) {
+      return showNote(context, 'Fill in every box.');
+    }
+    rows.sort((a, b) => a.$1!.compareTo(b.$1!));
+    for (var i = 1; i < rows.length; i++) {
+      if (rows[i].$1 == rows[i - 1].$1) {
+        return showNote(context, 'Two steps start at the same number.');
+      }
+    }
+    send(context, close: true, done: 'Incentive saved',
+        (s) => s.post('/sales/incentive-tiers', {
+              'tiers': [
+                for (final (i, r) in rows.indexed)
+                  {
+                    'label': i + 1 == rows.length ? '${r.$1} or more' : '${r.$1} to ${rows[i + 1].$1! - 1}',
+                    'minUnits': r.$1,
+                    'maxUnits': i + 1 == rows.length ? null : rows[i + 1].$1! - 1,
+                    'incentivePerUnit': r.$2,
+                  },
+              ],
+            }));
+  }
+
+  @override
+  Widget build(BuildContext context) => JobPage(
+        title: 'Incentive',
+        actions: [PrimaryButton('Save', icon: Icons.check_rounded, onPressed: _save)],
+        children: [
+          const Notice(Icons.info_outline_rounded,
+              'Each step says what one machine pays once somebody sold that many in a month.',
+              tone: Tone.blue),
+          for (final (i, (from, pays)) in _steps.indexed) ...[
+            GroupTitle('Step ${i + 1}',
+                action: _steps.length > 1 ? 'Remove' : null,
+                onAction: () => setState(() => _steps.removeAt(i))),
+            LabelField('From how many machines?', from, number: true),
+            LabelField('For each machine', pays, money: true),
+          ],
+          OutlinedButton.icon(
+              onPressed: () => setState(
+                  () => _steps.add((TextEditingController(), TextEditingController()))),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add a step')),
+        ],
+      );
+}
+
+// ---- Products and prices ----
+
+class PricesPage extends StatefulWidget {
+  const PricesPage({super.key, required this.onHelp});
+  final VoidCallback onHelp;
+  @override
+  State<PricesPage> createState() => _PricesPageState();
+}
+
+class _PricesPageState extends State<PricesPage> {
+  String _query = '';
+  @override
+  Widget build(BuildContext context) => CompactPage(
+        title: 'Products and prices',
+        subtitle: 'What each machine costs',
+        onHelp: widget.onHelp,
+        children: [
+          SearchField(hint: 'Find a machine', onChanged: (q) => setState(() => _query = q)),
+          const SizedBox(height: 10),
+          Loaded(
+              load: (s) => Future.wait([s.get('/sales/products'), s.get('/sales/gst-rates')]),
+              builder: (context, all) {
+                final rates = rowsOf(all[1]);
+                final found = rowsOf(all[0])
+                    .where((p) => '${p['name']} ${p['category']}'.toLowerCase().contains(_query))
+                    .toList();
+                return Parts([
+                  RowGroup(children: [
+                    LinkRow(Icons.percent_rounded,
+                        rates.isEmpty ? 'GST is not set' : 'GST is ${numOf(rates.first['ratePercent'])}%',
+                        rates.isEmpty ? 'Tap to set it' : 'Since ${plainDate(rates.first['validFrom'])}',
+                        tone: Tone.amber, onTap: () => open(context, const _GstPage())),
+                  ]),
+                  for (final kind in {for (final p in found) '${p['category'] ?? 'Machines'}'}) ...[
+                    GroupTitle(kind),
+                    RowGroup(indent: 66, children: [
+                      for (final p in found)
+                        if ('${p['category'] ?? 'Machines'}' == kind)
+                          LinkRow(
+                              Icons.precision_manufacturing_outlined,
+                              '${p['name']}',
+                              [
+                                p['price'] == null ? 'No price yet'
+                                    : '${shortRupees(numOf(p['price']['standardPrice']))} before tax',
+                                if (textOf(p['version']).isNotEmpty) '${p['version']}',
+                              ].join(', '),
+                              onTap: () => open(context, _ProductPage(p))),
+                    ]),
+                  ],
+                  if (found.isEmpty) const Nothing('No machine here', 'Try another word'),
+                ]);
+              }),
+        ],
+      );
+}
+
+class _ProductPage extends StatelessWidget {
+  const _ProductPage(this.product);
+  final Json product;
+  @override
+  Widget build(BuildContext context) {
+    final p = product, may = SampleScope.of(context).may('sales.manage_prices');
+    return Loaded(
+        page: 'Machine',
+        load: (s) async => rowsOf(await s.get('/sales/products/${p['id']}/price-history')),
+        builder: (context, old) => _page(context, old, may));
+  }
+
+  Widget _page(BuildContext context, List<Json> old, bool may) {
+    final now = old.firstOrNull;
+    String money(String k) => now?[k] == null ? '' : rupees(numOf(now![k]));
+    return JobPage(
+      title: 'Machine',
+      actions: [
+        if (may)
+          PrimaryButton('Change the price', icon: Icons.edit_outlined,
+              onPressed: () => open(context, _PricePage(product, now))),
+      ],
+      children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+            child: Text('${product['name']}', style: AppText.pageTitle)),
+        if (textOf(product['imageUrl']).startsWith('http')) ...[
+          ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.network('${product['imageUrl']}', height: 170, fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink())),
+          const SizedBox(height: 12),
+        ],
+        if (now == null)
+          const Nothing('No price yet', 'It cannot be quoted until it has one')
+        else
+          FactCard([
+            ('Price', money('standardPrice')),
+            ('Lowest', money('minPrice')),
+            ('Highest', money('maxPrice')),
+            ('Insurance', money('insuranceAmount')),
+            ('Registration', money('registrationAmount')),
+          ]),
+        if (old.isNotEmpty) ...[
+          const GroupTitle('How the price changed'),
+          RowGroup(indent: 66, children: [
+            for (final o in old)
+              CompactRow(
+                  leading: const IconTile(Icons.sell_outlined, tone: Tone.grey, size: 40),
+                  title: rupees(numOf(o['standardPrice'])),
+                  text: [
+                    'from ${plainDate(o['validFrom'])}',
+                    if (o['setByName'] != null) '${o['setByName']}',
+                    if (textOf(o['note']).isNotEmpty) '${o['note']}',
+                  ].join(', ')),
+          ]),
+        ],
+      ],
+    );
+  }
+}
+
+class _PricePage extends StatefulWidget {
+  const _PricePage(this.product, this.now);
+  final Json product;
+  final Json? now;
+  @override
+  State<_PricePage> createState() => _PricePageState();
+}
+
+class _PricePageState extends State<_PricePage> {
+  late final _boxes = {
+    for (final k in ['standardPrice', 'minPrice', 'maxPrice', 'insuranceAmount', 'registrationAmount'])
+      k: TextEditingController(
+          text: widget.now?[k] == null ? '' : groupDigits('${numOf(widget.now![k]).round()}')),
+  };
+  final _why = TextEditingController();
+
+  @override
+  void dispose() {
+    for (final c in _boxes.values) {
+      c.dispose();
+    }
+    _why.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    int? at(String k) => moneyIn(_boxes[k]!);
+    final price = at('standardPrice'), low = at('minPrice'), high = at('maxPrice');
+    final wrong = price == null || low == null || high == null
+        ? null
+        : low > price
+            ? 'The lowest price is above the price.'
+            : high < price ? 'The highest price is below the price.' : null;
+    final ready = price != null && low != null && high != null && wrong == null;
+    Widget box(String k, String label, [String? help]) => LabelField(label, _boxes[k]!,
+        money: true, help: help, onChanged: () => setState(() {}));
+    return JobPage(
+      title: 'Change the price',
+      actions: [
+        PrimaryButton('Save new price', icon: Icons.check_rounded,
+            onPressed: !ready
+                ? null
+                : () => send(context, close: true, done: 'Price saved. It counts from today.',
+                    (s) => s.post('/sales/products/${widget.product['id']}/price', {
+                          for (final k in _boxes.keys) k: at(k),
+                          'note': _why.text.trim().isEmpty ? null : _why.text.trim(),
+                        }))),
+      ],
+      children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 14),
+            child: Text('${widget.product['name']}', style: AppText.pageTitle)),
+        if (wrong != null) Notice(Icons.error_outline_rounded, wrong, tone: Tone.red),
+        box('standardPrice', 'Price before tax'),
+        box('minPrice', 'Lowest price', 'The sales team cannot go below this.'),
+        box('maxPrice', 'Highest price'),
+        box('insuranceAmount', 'Insurance (optional)'),
+        box('registrationAmount', 'Registration (optional)'),
+        LabelField('Why does it change? (optional)', _why),
+      ],
+    );
+  }
+}
+
+class _GstPage extends StatefulWidget {
+  const _GstPage();
+  @override
+  State<_GstPage> createState() => _GstPageState();
+}
+
+class _GstPageState extends State<_GstPage> {
+  final _rate = TextEditingController(), _why = TextEditingController();
+
+  @override
+  void dispose() {
+    _rate.dispose();
+    _why.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final may = SampleScope.of(context).may('sales.manage_gst');
+    final rate = double.tryParse(_rate.text);
+    final ready = rate != null && rate <= 100 && _why.text.trim().isNotEmpty;
+    return JobPage(
+      title: 'GST',
+      actions: [
+        if (may)
+          PrimaryButton('Save GST', icon: Icons.check_rounded,
+              onPressed: !ready
+                  ? null
+                  : () => send(context, close: true, done: 'GST is $rate% from today',
+                      (s) => s.post('/sales/gst-rates',
+                          {'ratePercent': rate, 'reason': _why.text.trim()}))),
+      ],
+      children: [
+        if (may) ...[
+          LabelField('New rate, in percent', _rate, number: true, onChanged: () => setState(() {}),
+              help: 'New quotations start with it. Old ones do not change.'),
+          LabelField('Why does it change?', _why, onChanged: () => setState(() {})),
+        ],
+        const GroupTitle('Rates until now'),
+        Loaded(
+            load: (s) async => rowsOf(await s.get('/sales/gst-rates')),
+            builder: (context, rates) => RowGroup(indent: 66, children: [
+                  for (final r in rates)
+                    CompactRow(
+                        leading: const IconTile(Icons.percent_rounded, tone: Tone.amber, size: 40),
+                        title: '${numOf(r['ratePercent'])}%',
+                        text: 'from ${plainDate(r['validFrom'])}, ${textOf(r['changedByName'])}'
+                            '${textOf(r['reason']).isEmpty ? '' : ', ${r['reason']}'}'),
+                ])),
+      ],
+    );
+  }
+}
+
+// ---- Finance paperwork ----
+
+/// Registration and invoice of every deal.
+class PaperworkPage extends StatefulWidget {
+  const PaperworkPage({super.key, required this.onHelp});
+  final VoidCallback onHelp;
+  @override
+  State<PaperworkPage> createState() => _PaperworkPageState();
+}
+
+const _paperSteps = {
+  'pending': 'Nothing done yet', 'registration_done': 'Registered',
+  'invoice_done': 'Invoice made', 'completed': 'All done',
+};
+
+class _PaperworkPageState extends State<PaperworkPage> {
+  int _part = 0;
+  @override
+  Widget build(BuildContext context) => CompactPage(
+        title: 'Paperwork',
+        subtitle: 'Registration first, then the invoice',
+        onHelp: widget.onHelp,
+        children: [
+          Loaded(
+              load: (s) async => rowsOf(await s.get('/sales/finance/tickets')),
+              builder: (context, all) {
+                final parts = [
+                  all.where((t) => t['paperwork_status'] != 'completed').toList(),
+                  all.where((t) => t['paperwork_status'] == 'completed').toList(),
+                ];
+                return Parts([
+                  Segments([('To do', parts[0].length), ('Done', parts[1].length)],
+                      index: _part, onTap: (i) => setState(() => _part = i)),
+                  const SizedBox(height: 10),
+                  if (parts[_part].isEmpty)
+                    const Nothing('Nothing here', 'Deals show up when Sales hands them over')
+                  else
+                    RowGroup(indent: 66, children: [
+                      for (final t in parts[_part])
+                        LinkRow(Icons.receipt_long_outlined, '${t['customer_name']}',
+                            '${_paperSteps[t['paperwork_status']]}, ${shortRupees(numOf(t['deal_value']))}',
+                            tone: t['paperwork_status'] == 'completed' ? Tone.green : Tone.amber,
+                            onTap: () => open(context, _TicketPage(t))),
+                    ]),
+                ]);
+              }),
+        ],
+      );
+}
+
+class _TicketPage extends StatefulWidget {
+  const _TicketPage(this.ticket);
+  final Json ticket;
+  @override
+  State<_TicketPage> createState() => _TicketPageState();
+}
+
+class _TicketPageState extends State<_TicketPage> {
+  late final _number = TextEditingController(text: textOf(widget.ticket['registration_number']));
+  late final _invoice = TextEditingController(text: textOf(widget.ticket['invoice_number']));
+
+  @override
+  void dispose() {
+    _number.dispose();
+    _invoice.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.ticket, keys = _paperSteps.keys.toList();
+    final at = keys.indexOf('${t['paperwork_status']}');
+    final next = at + 1 < keys.length ? keys[at + 1] : null;
+    final ready = switch (next) {
+      'registration_done' => _number.text.trim().isNotEmpty,
+      'invoice_done' => _number.text.trim().isNotEmpty && _invoice.text.trim().isNotEmpty,
+      _ => next != null,
+    };
+    return JobPage(
+      title: 'Paperwork',
+      actions: [
+        if (next != null)
+          PrimaryButton(
+              switch (next) {
+                'registration_done' => 'Save the registration',
+                'invoice_done' => 'Save the invoice',
+                _ => 'Everything is done',
+              },
+              icon: Icons.check_rounded,
+              onPressed: !ready
+                  ? null
+                  : () => send(context, close: true, done: '${t['customer_name']}: saved',
+                      (s) => s.post('/sales/finance/tickets/${t['id']}/paperwork', {
+                            'paperworkStatus': next,
+                            'registrationNumber': _number.text.trim(),
+                            'invoiceNumber':
+                                _invoice.text.trim().isEmpty ? null : _invoice.text.trim(),
+                          }))),
+      ],
+      children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+            child: Text('${t['customer_name']}', style: AppText.pageTitle)),
+        RowGroup(indent: 66, children: [
+          for (final (i, k) in keys.indexed)
+            if (i > 0)
+              CompactRow(
+                  leading: IconTile(i <= at ? Icons.check_rounded : Icons.circle_outlined,
+                      tone: i <= at ? Tone.green : i == at + 1 ? Tone.amber : Tone.grey, size: 40),
+                  title: _paperSteps[k]!,
+                  text: i <= at ? 'Done' : i == at + 1 ? 'This is next' : 'Later'),
+        ]),
+        const SizedBox(height: 16),
+        if (next == 'registration_done' || next == 'invoice_done')
+          LabelField('Registration number', _number, capitals: true,
+              onChanged: () => setState(() {})),
+        if (next == 'invoice_done')
+          LabelField('Invoice number', _invoice, capitals: true, onChanged: () => setState(() {})),
+        FactCard([
+          ('Value', rupees(numOf(t['deal_value']))),
+          ('Dealership', textOf(t['dealership'])),
+          ('Sold by', textOf(t['sales_employee_name'])),
+          if (at > 0) ('Registration', textOf(t['registration_number'])),
+          if (at > 1) ('Invoice', textOf(t['invoice_number'])),
+        ]),
+      ],
+    );
+  }
+}

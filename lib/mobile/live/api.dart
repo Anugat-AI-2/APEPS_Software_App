@@ -4,17 +4,12 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-/// Something the server refused or that never reached it, in words to show.
-class ApiProblem implements Exception {
-  const ApiProblem(this.text, [this.status = 0]);
-  final String text;
-  final int status;
-  @override
-  String toString() => text;
-}
+import '../store.dart';
+
+export '../store.dart' show ApiProblem;
 
 /// Talks to the APEPS server.
-class Api {
+class Api implements Store {
   Api(this.server, {http.Client? client}) : _client = client ?? http.Client();
   final String server;
   final http.Client _client;
@@ -25,16 +20,28 @@ class Api {
   /// Says who is asking. Changes when somebody else signs in.
   Map<String, String> signIn = const {};
 
+  /// Set when people really sign in: a fresh proof of who they are.
+  Future<Map<String, String>> Function()? proof;
+
+  /// Told when the server no longer knows this person.
+  void Function()? onSignedOut;
+
+  @override
   Future<dynamic> get(String path) => _send('GET', path);
-  Future<dynamic> post(String path, [Map<String, Object?> body = const {}]) =>
+  @override
+  Future<dynamic> post(String path, [Json body = const {}]) =>
       _send('POST', path, body);
-  Future<dynamic> patch(String path, Map<String, Object?> body) =>
-      _send('PATCH', path, body);
+  @override
+  Future<dynamic> patch(String path, Json body) => _send('PATCH', path, body);
+  @override
+  Future<dynamic> put(String path, Json body) => _send('PUT', path, body);
+  @override
+  Future<dynamic> delete(String path) => _send('DELETE', path);
 
   Future<dynamic> _send(String method, String path,
       [Map<String, Object?>? body]) async {
     final ask = http.Request(method, Uri.parse('$server$path'))
-      ..headers.addAll(signIn);
+      ..headers.addAll(proof == null ? signIn : await proof!());
     if (body != null) {
       ask
         ..headers['content-type'] = 'application/json'
@@ -52,6 +59,7 @@ class Api {
     }
     final text = utf8.decode(answer.bodyBytes);
     if (answer.statusCode < 300) return text.isEmpty ? null : jsonDecode(text);
+    if (answer.statusCode == 401) onSignedOut?.call();
     throw ApiProblem(_why(answer.statusCode, text), answer.statusCode);
   }
 
@@ -73,9 +81,14 @@ class Api {
   }
 
   /// Puts a file in the store and gives back its key.
-  Future<String> upload(String category, String type, Uint8List bytes) async {
-    final place = await post(
-        '/media/presign-upload', {'category': category, 'contentType': type});
+  Future<String> upload(String category, String type, Uint8List bytes) =>
+      sendFile('/media/presign-upload', {'category': category, 'contentType': type},
+          type, bytes);
+
+  @override
+  Future<String> sendFile(
+      String at, Json ask, String type, Uint8List bytes) async {
+    final place = await post(at, ask);
     final http.Response answer;
     try {
       answer = await _client

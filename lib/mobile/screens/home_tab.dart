@@ -6,6 +6,7 @@ import '../components.dart';
 import '../dates.dart';
 import '../jobs.dart';
 import '../guides.dart';
+import '../kit.dart';
 import '../lead_widgets.dart';
 import '../roles.dart';
 import '../sample_data.dart';
@@ -19,6 +20,24 @@ class HomeTourKeys {
   final today = GlobalKey();
   final needsYou = GlobalKey();
   final help = GlobalKey();
+}
+
+/// Opens the notifications, with how many are new.
+class _Bell extends StatelessWidget {
+  const _Bell(this.count);
+  final int count;
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: count == 0 ? 'Notifications' : 'Notifications, $count new',
+        style: IconButton.styleFrom(
+            backgroundColor: Colors.white, minimumSize: const Size(48, 48)),
+        onPressed: () => openPage(context, AppPage.notifications),
+        icon: Badge(
+            isLabelVisible: count > 0,
+            label: Text(count > 99 ? '99+' : '$count'),
+            backgroundColor: AppColors.red,
+            child: const Icon(Icons.notifications_none_rounded, color: AppColors.navy)),
+      );
 }
 
 /// The whole day on one page: small rows in groups, so little is hidden
@@ -52,6 +71,8 @@ class HomeTab extends StatelessWidget {
                   Text(longDate(now), style: AppText.meta),
                 ]),
               ),
+              _Bell(model.unread),
+              const SizedBox(width: 6),
               HelpPill(key: keys.help, onPressed: () => openHelp(context)),
             ]),
             const SizedBox(height: 14),
@@ -170,7 +191,7 @@ class _Shortcuts extends StatelessWidget {
                   ? showShareQuotation(context, l)
                   : showAskQuotation(context, l)),
           _button(context, Icons.call_rounded, 'Call',
-              (l) => showNote(context, 'In the finished app this calls ${l.contact}.')),
+              (l) => callPerson(context, l.contact, l.phone)),
         ],
       );
 

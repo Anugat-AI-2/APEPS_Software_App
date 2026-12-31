@@ -132,11 +132,13 @@ class PillRow extends StatelessWidget {
 class LabelField extends StatelessWidget {
   const LabelField(this.label, this.controller,
       {super.key, this.hint, this.help, this.error, this.money = false,
-      this.number = false, this.capitals = false, this.onChanged});
+      this.number = false, this.capitals = false, this.email = false, this.lines = 1,
+      this.onChanged});
   final String label;
   final TextEditingController controller;
   final String? hint, help, error;
-  final bool money, number, capitals;
+  final bool money, number, capitals, email;
+  final int lines;
   final VoidCallback? onChanged;
   @override
   Widget build(BuildContext context) => Padding(
@@ -149,7 +151,11 @@ class LabelField extends StatelessWidget {
             child: TextField(
               controller: controller,
               onChanged: (_) => onChanged?.call(),
-              keyboardType: money
+              autocorrect: !email,
+              autofillHints: email ? const [AutofillHints.username] : null,
+              minLines: lines == 1 ? null : lines,
+              maxLines: lines == 1 ? 1 : lines + 4,
+              keyboardType: email ? TextInputType.emailAddress : lines > 1 ? TextInputType.multiline : money
                   ? TextInputType.number
                   : number
                       ? const TextInputType.numberWithOptions(decimal: true)

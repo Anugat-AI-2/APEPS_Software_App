@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
+import '../kit.dart';
 import '../lead_widgets.dart';
+import '../roles.dart';
 import '../sample_data.dart';
+import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'deal_pages.dart';
 import 'help_page.dart';
 
 /// One customer: what to do next at the top, who to call, then the details.
@@ -19,7 +23,7 @@ class CustomerPage extends StatelessWidget {
     final model = SampleScope.of(context);
     final mine = model.role.visits, lead = model.leadNow(_lead);
     final visits = model.events.where((e) => e.lead == lead).toList();
-    void soon(String what) => showNote(context, 'In the finished app this $what.');
+    final unfinished = lead.step != LeadStep.won;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.canvas,
@@ -67,11 +71,11 @@ class CustomerPage extends StatelessWidget {
             const SizedBox(height: 16),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               RoundAction(Icons.call_rounded, 'Call',
-                  onTap: () => soon('calls ${lead.contact}')),
+                  onTap: () => callPerson(context, lead.contact, lead.phone)),
               RoundAction(Icons.chat_rounded, 'WhatsApp',
-                  onTap: () => soon('opens WhatsApp')),
+                  onTap: () => messagePerson(context, lead.contact, lead.phone)),
               RoundAction(Icons.directions_rounded, 'Directions',
-                  onTap: () => soon('opens Google Maps')),
+                  onTap: () => showTheWay(context, lead.mapPlace)),
               if (mine) RoundAction(Icons.event_rounded, 'Book visit',
                   onTap: () => showBookVisit(context, lead)),
             ]),
@@ -99,6 +103,32 @@ class CustomerPage extends StatelessWidget {
                 Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
                     child: FactRow(name, value)),
+            ]),
+            const GroupTitle('More'),
+            RowGroup(indent: 66, children: [
+              LinkRow(Icons.history_rounded, 'Before this lead', 'What they bought, and older leads',
+                  onTap: () => open(context, LeadHistoryPage(lead))),
+              if (mine && unfinished && model.quoteOf(lead) != null && lead.need != LeadNeed.shareQuotation)
+                LinkRow(Icons.request_quote_outlined, 'Ask for a new quotation',
+                    'When the machine or the price changes',
+                    onTap: () => showAskQuotation(context, lead)),
+              if (mine && lead.owes)
+                LinkRow(Icons.event_repeat_rounded, 'They will pay on another day',
+                    'Finance sees the new date', onTap: () async {
+                  final day = await pickDay(context, days: 60);
+                  if (day == null || !context.mounted) return;
+                  await send(context, done: 'New date saved: ${shortDate(day)}',
+                      (s) => s.post('/sales/leads/${lead.id}/payment-due',
+                          {'paymentDueDate': isoDay(day)}));
+                }),
+              if (unfinished && lead.step.index < LeadStep.finance.index &&
+                  (model.role == AppRole.gmSales || mine))
+                LinkRow(Icons.swap_horiz_rounded, 'Give to somebody else',
+                    'Another Sales Manager takes over',
+                    onTap: () => giveToOther(context, lead)),
+              if (unfinished && (mine || model.role == AppRole.gmSales || model.role == AppRole.ceo))
+                LinkRow(Icons.close_rounded, 'We lost this one', 'Closes the lead, with the reason',
+                    tone: Tone.red, onTap: () => markLost(context, lead)),
             ]),
           ],
         ),

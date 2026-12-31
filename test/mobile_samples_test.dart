@@ -1,5 +1,4 @@
 import 'package:apeps/mobile/app.dart';
-import 'package:apeps/mobile/compact.dart';
 import 'package:apeps/mobile/components.dart';
 import 'package:apeps/mobile/job_widgets.dart';
 import 'package:apeps/mobile/lead_widgets.dart';
@@ -25,6 +24,8 @@ void main() {
     await tap(tester, find.text('Next'));
     await tap(tester, find.text('Get started'));
     await tap(tester, find.text('Yes, that is me'));
+    await tap(tester, find.text('I have read the terms and I agree'));
+    await tap(tester, find.text('Continue'));
     for (var i = 0; i < 3; i++) {
       await tap(tester, find.text('Allow'));
     }
@@ -107,24 +108,12 @@ void main() {
       await viewAs(tester, role);
       expect(find.textContaining(role.firstName), findsWidgets);
       for (final page in role.bar.skip(1)) {
-        await tab(tester, page.label);
+        await tab(tester, page.tab);
         if (find.byType(WorkRow).evaluate().isNotEmpty) {
           await tap(tester, find.byType(WorkRow));
           expect(find.byType(BottomSheet).evaluate().isNotEmpty ||
               find.byType(JobPage).evaluate().isNotEmpty, isTrue);
           tester.state<NavigatorState>(find.byType(Navigator).first).pop();
-          await tester.pumpAndSettle();
-        }
-      }
-      // On More: a page that is ready opens, one that is not says so.
-      for (final page in role.moreOwn) {
-        await tap(tester, find.widgetWithText(CompactRow, page.label));
-        if (page.ready) {
-          await tap(tester, find.byTooltip('Back'));
-        } else {
-          expect(find.textContaining('comes in the next samples'), findsOneWidget);
-          ScaffoldMessenger.of(tester.element(find.byType(FloatingBar)))
-              .removeCurrentSnackBar();
           await tester.pumpAndSettle();
         }
       }

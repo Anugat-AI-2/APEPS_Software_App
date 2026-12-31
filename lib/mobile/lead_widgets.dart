@@ -5,9 +5,12 @@ import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
 import 'jobs.dart';
+import 'kit.dart';
 import 'roles.dart';
 import 'sample_data.dart';
 import 'screens/customer_page.dart';
+import 'screens/deal_pages.dart';
+import 'screens/task_pages.dart';
 import 'screens/log_visit_page.dart';
 import 'screens/quote_pages.dart';
 import 'theme.dart';
@@ -24,9 +27,6 @@ void openPage(BuildContext context, AppPage page) {
     Navigator.of(context).popUntil((r) => r.isFirst);
     return model.openTab(tab);
   }
-  if (!page.ready) {
-    return showNote(context, '${page.label} comes in the next samples.');
-  }
   Navigator.of(context).push(MaterialPageRoute(
       builder: (context) =>
           Scaffold(body: PageBackground(child: samplePage(context, page)))));
@@ -40,6 +40,9 @@ extension LeadNeedAction on LeadNeed {
         LeadNeed.askQuotation => 'Ask for quotation',
         LeadNeed.shareQuotation => 'Share quotation',
         LeadNeed.logVisit => 'Log visit',
+        LeadNeed.finalPrice => 'Agree final price',
+        LeadNeed.handOver => 'Hand to Finance',
+        LeadNeed.bankOrder => 'Add bank\'s order',
         LeadNeed.nothing => '',
       };
   /// For small buttons that sit next to the reason.
@@ -49,6 +52,9 @@ extension LeadNeedAction on LeadNeed {
         LeadNeed.askQuotation => 'Ask',
         LeadNeed.shareQuotation => 'Share',
         LeadNeed.logVisit => 'Log',
+        LeadNeed.finalPrice => 'Agree',
+        LeadNeed.handOver => 'Hand over',
+        LeadNeed.bankOrder => 'Add',
         LeadNeed.nothing => '',
       };
   IconData get icon => switch (this) {
@@ -57,6 +63,9 @@ extension LeadNeedAction on LeadNeed {
         LeadNeed.askQuotation => Icons.request_quote_outlined,
         LeadNeed.shareQuotation => Icons.share_outlined,
         LeadNeed.logVisit => Icons.photo_camera_outlined,
+        LeadNeed.finalPrice => Icons.handshake_outlined,
+        LeadNeed.handOver => Icons.send_outlined,
+        LeadNeed.bankOrder => Icons.upload_file_outlined,
         LeadNeed.nothing => Icons.hourglass_empty_rounded,
       };
 
@@ -71,6 +80,12 @@ extension LeadNeedAction on LeadNeed {
       case LeadNeed.logVisit || LeadNeed.redoVisit:
         Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => LogVisitPage(lead: lead)));
+      case LeadNeed.finalPrice:
+        showFinalPrice(context, lead);
+      case LeadNeed.handOver:
+        open(context, HandOverPage(lead));
+      case LeadNeed.bankOrder:
+        open(context, BankOrderPage(lead));
       case LeadNeed.nothing:
         break;
     }
@@ -429,7 +444,11 @@ class EventRow extends StatelessWidget {
       leading: TimeLabel(event.minutes),
       title: event.title,
       text: event.done ? event.outcome : event.detail,
-      onTap: lead == null ? null : () => openCustomer(context, lead),
+      onTap: lead != null
+          ? () => openCustomer(context, lead)
+          : event.meeting == null
+              ? null
+              : () => open(context, MeetingPage(meeting: event.meeting)),
       trailing: event.done
           ? mark(Icons.check_circle_rounded, AppColors.green)
           : lead == null

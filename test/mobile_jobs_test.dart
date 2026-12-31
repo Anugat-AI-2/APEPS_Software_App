@@ -84,6 +84,10 @@ void main() {
       // The bank's order is the GM's to check, and it closes the deal.
       expect(model.withBank, hasLength(1));
       await tap(tester, find.text('Arpa Aggregates'));
+      // The GM can look at the bank's paper before saying yes.
+      await tap(tester, find.text('Open the PDF'));
+      expect(find.textContaining('no PDF to open'), findsOneWidget);
+      await tap(tester, find.text('OK'));
       await tap(tester, find.widgetWithText(FilledButton, 'Approve'));
       expect(model.withBank, isEmpty);
       expect(model.waitingOn(AppPage.approvals), 2);

@@ -1,20 +1,26 @@
 import 'package:flutter/material.dart';
 
+import 'accounts.dart';
 import 'components.dart';
 import 'onboarding/intro_flow.dart';
 import 'onboarding/tour.dart';
 import 'roles.dart';
 import 'sample_data.dart';
+import 'screens/account_pages.dart';
 import 'screens/analytics_tab.dart';
 import 'screens/attendance_tab.dart';
 import 'screens/calendar_tab.dart';
 import 'screens/home_tab.dart';
+import 'screens/everyone_pages.dart';
 import 'screens/help_page.dart';
+import 'screens/lead_form_page.dart';
+import 'screens/leave_pages.dart';
 import 'screens/more_tab.dart';
 import 'screens/payment_pages.dart';
 import 'screens/quote_pages.dart';
 import 'screens/sales_tab.dart';
 import 'screens/tasks_tab.dart';
+import 'screens/team_pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'work.dart';
@@ -33,7 +39,15 @@ class _MobileSampleAppState extends State<MobileSampleApp> {
   late final _model = widget.model ?? SampleModel();
   final _notes = GlobalKey<ScaffoldMessengerState>();
   late final _closeNotes = _CloseNotes(_notes);
-  late bool _intro = !widget.skipIntro;
+
+  @override
+  void initState() {
+    super.initState();
+    // With a server, the server knows who is new.
+    if (!widget.skipIntro && !_model.isLive) {
+      _model.welcome = const Welcome(identity: true, terms: true, employeeId: 'HG-0000');
+    }
+  }
 
   @override
   void dispose() {
@@ -58,14 +72,25 @@ class _MobileSampleAppState extends State<MobileSampleApp> {
                       child: const LinearProgressIndicator(
                           minHeight: 3, color: AppColors.amber)),
               ]),
-          home: _intro
-              ? IntroFlow(onDone: () {
-                  _model.setTouring(true);
-                  setState(() => _intro = false);
-                })
-              : const AppShell(),
+          home: const _Front(),
         ),
       );
+}
+
+/// The first thing to show: sign in, wait for a role, the welcome, or the app.
+class _Front extends StatelessWidget {
+  const _Front();
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context), accounts = model.accounts;
+    return accounts != null && !accounts.signedIn
+        ? SignInPage(accounts)
+        : model.welcome != null
+            ? IntroFlow(welcome: model.welcome!, onDone: model.finishWelcome)
+            : model.waitsForRole
+                ? const WaitingForRolePage()
+                : const AppShell();
+  }
 }
 
 /// A note from the last page must not sit on top of the next page's button.
@@ -126,7 +151,7 @@ class _AppShellState extends State<AppShell> {
             onTap: model.openTab,
             items: [
               for (final p in role.bar)
-                NavItem(p.icon, p.label,
+                NavItem(p.icon, p.tab,
                     count: p == AppPage.tasks
                         ? model.openTasks
                         : model.waitingOn(p)),
@@ -207,6 +232,8 @@ class _Waiting extends StatelessWidget {
                 const SizedBox(height: 18),
                 PrimaryButton('Try again',
                     icon: Icons.refresh_rounded, onPressed: model.refresh),
+                if (!model.canViewAs)
+                  TextButton(onPressed: model.signOut, child: const Text('Sign out')),
               ],
               const Spacer(),
             ]),
@@ -228,5 +255,20 @@ Widget samplePage(BuildContext context, AppPage page) => switch (page) {
       AppPage.attendance => const AttendanceTab(),
       AppPage.analytics => const AnalyticsTab(),
       AppPage.more => const MoreTab(),
+      AppPage.targets => TargetsPage(onHelp: () => openHelp(context)),
+      AppPage.team => TeamPage(onHelp: () => openHelp(context)),
+      AppPage.prices => PricesPage(onHelp: () => openHelp(context)),
+      AppPage.paperwork => PaperworkPage(onHelp: () => openHelp(context)),
+      AppPage.tenders => TendersPage(onHelp: () => openHelp(context)),
+      AppPage.customers => CustomersPage(onHelp: () => openHelp(context)),
+      AppPage.leave => LeavePage(onHelp: () => openHelp(context)),
+      AppPage.directory => DirectoryPage(onHelp: () => openHelp(context)),
+      AppPage.leaveRules => LeaveRulesPage(onHelp: () => openHelp(context)),
+      AppPage.myPapers => MyPapersPage(onHelp: () => openHelp(context)),
+      AppPage.notifications => NotificationsPage(onHelp: () => openHelp(context)),
+      AppPage.assistant => AssistantPage(onHelp: () => openHelp(context)),
+      AppPage.videos => VideosPage(onHelp: () => openHelp(context)),
+      AppPage.people => PeoplePage(onHelp: () => openHelp(context)),
+      AppPage.profile => ProfilePage(onHelp: () => openHelp(context)),
       _ => WorkPage(page, onHelp: () => openHelp(context)),
     };

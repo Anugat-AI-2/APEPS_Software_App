@@ -13,28 +13,30 @@ enum AppPage {
   tasks('Tasks', Icons.task_alt_rounded, 'Your work, late first'),
   calendar('Calendar', Icons.calendar_month_rounded, 'Visits, meetings and calls'),
 
-  // Reached from More. These have no sample page yet.
-  leave('Attendance and leave', Icons.how_to_reg_rounded, 'Your month, and leave left', false),
-  targets('Targets', Icons.flag_rounded, 'Machines and visits per month', false),
-  team('Team and targets', Icons.groups_rounded, 'People, visits and incentives', false),
-  prices('Products and prices', Icons.sell_rounded, 'Machines, prices and GST', false),
-  tenders('Tenders', Icons.public_rounded, 'New tenders to give out', false),
-  customers('Customers', Icons.apartment_rounded, 'The full customer list', false),
-  directory('Staff directory', Icons.badge_rounded, 'Each person\'s days and leave', false),
-  leaveRules('Leave and shifts', Icons.tune_rounded, 'Leave allowed and shift times', false),
-  notifications('Notifications', Icons.notifications_rounded, 'What happened while you were away', false),
-  assistant('Ask APEPS', Icons.auto_awesome_rounded, 'Ask by typing or speaking', false),
-  videos('How-to videos', Icons.play_circle_rounded, 'Sales, Finance and HR', false),
-  people('My Hiralal', Icons.account_tree_rounded, 'Who reports to whom', false),
-  profile('Profile', Icons.person_rounded, 'Your details and password', false),
+  // Reached from More.
+  leave('Attendance and leave', Icons.how_to_reg_rounded, 'Your month, and leave left'),
+  targets('Targets', Icons.flag_rounded, 'Machines and visits per month'),
+  team('Team and targets', Icons.groups_rounded, 'People, visits and incentives'),
+  prices('Products and prices', Icons.sell_rounded, 'Machines, prices and GST'),
+  tenders('Tenders', Icons.public_rounded, 'New tenders to give out'),
+  customers('Customers', Icons.apartment_rounded, 'The full customer list'),
+  paperwork('Paperwork', Icons.receipt_long_rounded, 'Registration and invoice of each deal'),
+  myPapers('My papers', Icons.folder_shared_rounded, 'Photo, marksheet, Aadhaar and PAN'),
+  directory('Staff directory', Icons.badge_rounded, 'Each person\'s days and leave'),
+  leaveRules('Leave and shifts', Icons.tune_rounded, 'Leave allowed and shift times'),
+  notifications('Notifications', Icons.notifications_rounded, 'What happened while you were away'),
+  assistant('Ask APEPS', Icons.auto_awesome_rounded, 'Ask by typing or speaking'),
+  videos('How-to videos', Icons.play_circle_rounded, 'Sales, Finance and HR'),
+  people('My Hiralal', Icons.account_tree_rounded, 'Who reports to whom'),
+  profile('Profile', Icons.person_rounded, 'Your details and password'),
   more('More', Icons.menu_rounded, '');
 
-  const AppPage(this.label, this.icon, this.about, [this.ready = true]);
+  const AppPage(this.label, this.icon, this.about);
+
+  /// Fits under the icon in the bottom bar.
+  String get tab => this == leave ? 'Leave' : label;
   final String label, about;
   final IconData icon;
-
-  /// Whether the samples have this page yet.
-  final bool ready;
 }
 
 /// Who is holding the phone. The finished app gets this, and what the person
@@ -43,19 +45,28 @@ enum AppRole {
   salesManager('Sales Manager', 'Rajat Sharma', 'Raipur',
       'Visits customers and closes deals',
       [AppPage.home, AppPage.sales, AppPage.tasks, AppPage.calendar],
-      [AppPage.leave, AppPage.approvals, AppPage.targets, AppPage.prices]),
+      [AppPage.leave, AppPage.approvals, AppPage.targets, AppPage.customers,
+        AppPage.prices, AppPage.myPapers]),
   coordinator('Sales Coordinator', 'Pooja Sahu', 'Raipur',
       'Prepares quotations and loads tenders',
       [AppPage.home, AppPage.quotations, AppPage.leads, AppPage.tasks],
-      [AppPage.tenders, AppPage.customers, AppPage.prices, AppPage.calendar, AppPage.leave]),
+      [AppPage.tenders, AppPage.customers, AppPage.prices, AppPage.calendar, AppPage.leave,
+        AppPage.myPapers]),
   gmSales('GM - Sales', 'Meera Iyer', 'Raipur',
       'Runs the sales team',
       [AppPage.home, AppPage.sales, AppPage.approvals, AppPage.tasks],
-      [AppPage.team, AppPage.tenders, AppPage.customers, AppPage.prices, AppPage.calendar, AppPage.leave]),
+      [AppPage.team, AppPage.tenders, AppPage.customers, AppPage.prices, AppPage.calendar, AppPage.leave,
+        AppPage.myPapers]),
   finance('Finance Manager', 'Vikram Jain', 'All dealerships',
       'Confirms deals and payments',
       [AppPage.home, AppPage.payments, AppPage.tasks, AppPage.calendar],
-      [AppPage.customers, AppPage.prices, AppPage.leave]),
+      [AppPage.paperwork, AppPage.customers, AppPage.prices, AppPage.leave,
+        AppPage.myPapers]),
+  financeStaff('Finance Executive', 'Rohit Verma', 'All dealerships',
+      'Records payments and paperwork',
+      [AppPage.home, AppPage.payments, AppPage.tasks, AppPage.calendar],
+      [AppPage.paperwork, AppPage.customers, AppPage.prices, AppPage.leave,
+        AppPage.myPapers]),
   hr('HR & Admin Manager', 'Neha Gupta', 'All dealerships',
       'Attendance, leave and documents',
       [AppPage.home, AppPage.attendance, AppPage.approvals, AppPage.tasks],
@@ -63,7 +74,12 @@ enum AppRole {
   ceo('Managing Director / CEO', 'Arvind Mehta', 'Whole company',
       'Sees everything, final approvals',
       [AppPage.home, AppPage.sales, AppPage.approvals, AppPage.analytics],
-      [AppPage.tasks, AppPage.calendar]);
+      [AppPage.tasks, AppPage.team, AppPage.tenders, AppPage.customers, AppPage.prices,
+        AppPage.directory, AppPage.leaveRules, AppPage.calendar]),
+  staff('Team member', 'Deepak Nishad', 'Raipur',
+      'Service, stores, drivers and others',
+      [AppPage.home, AppPage.tasks, AppPage.calendar, AppPage.leave],
+      [AppPage.myPapers]);
 
   const AppRole(this.label, this.person, this.place, this.about, this._bar,
       this._more);
@@ -71,6 +87,21 @@ enum AppRole {
   final List<AppPage> _bar, _more;
 
   String get firstName => person.split(' ').first;
+
+  /// From the server's name for the role. Null when nobody has given one yet.
+  static AppRole? fromCode(String code) => switch (code) {
+        'sales_manager' => salesManager,
+        'sales_executive' => coordinator,
+        'gm_sales' => gmSales,
+        'finance_manager' => finance,
+        'finance_executive' => financeStaff,
+        'hr_manager' => hr,
+        'ceo' => ceo,
+        'pending' || '' => null,
+        _ => staff,
+      };
+
+  bool get isFinance => this == finance || this == financeStaff;
 
   /// Four buttons, then More.
   List<AppPage> get bar => [..._bar, AppPage.more];

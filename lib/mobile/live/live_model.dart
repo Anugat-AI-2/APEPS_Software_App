@@ -1,41 +1,194 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../accounts.dart';
 import '../dates.dart';
 import '../jobs.dart';
+import '../kit.dart' show leaveNames, roleName;
 import '../roles.dart';
 import '../sample_data.dart';
+import '../store.dart';
 import '../theme.dart';
+import 'accounts.dart';
 import 'api.dart';
 import 'device.dart';
+import 'places.dart';
 
-typedef _Row = Map<String, dynamic>;
+typedef _Row = Json;
 
 /// The same pages with a server behind them. Nothing here is made up: what
 /// the server does not send is not shown.
 class LiveModel extends SampleModel {
   LiveModel(this.api, this.signIns,
-      {this.camera = photoWithPlace, this.files = pdfFromPhone}) {
+      {this.camera = photoWithPlace, this.files = pdfFromPhone, this.accounts, this.memory}) {
     api.signIn = signIns[role] ?? const {};
+    if (accounts case final people?) {
+      api
+        ..proof = people.proof
+        ..onSignedOut = signOut;
+      if (!people.signedIn) return;
+    }
     refresh();
   }
 
-  /// Built with `--dart-define-from-file`: the server's address and, until the
-  /// sign-in page is made, who each role signs in as on a test server.
-  static LiveModel? fromBuild() {
+  /// Built with `--dart-define-from-file`: the server's address, and either the
+  /// company's sign-in or, on a test server, who each role signs in as.
+  static Future<LiveModel?> fromBuild() async {
     const server = String.fromEnvironment('APEPS_SERVER');
     const people = String.fromEnvironment('APEPS_SIGN_INS', defaultValue: '{}');
+    const pool = String.fromEnvironment('APEPS_SIGN_IN_POOL');
+    const client = String.fromEnvironment('APEPS_SIGN_IN_CLIENT');
+    const at = String.fromEnvironment('APEPS_SIGN_IN_SERVER');
     if (server.isEmpty) return null;
+    final memory = await SharedPreferences.getInstance();
+    final accounts = pool.isEmpty
+        ? null
+        : CompanyAccounts(pool, client, memory, endpoint: at.isEmpty ? null : at);
+    await accounts?.restore();
     final all = jsonDecode(people) as _Row;
     return LiveModel(Api(server), {
       for (final r in AppRole.values)
         if (all[r.name] case final Map<String, dynamic> h) r: h.cast<String, String>(),
-    });
+    }, accounts: accounts, memory: memory);
+  }
+
+  // ---- Who is using the app ----
+
+  @override
+  final Accounts? accounts;
+
+  /// What this phone remembers. Null in tests.
+  final SharedPreferences? memory;
+  @override
+  bool get canViewAs => accounts == null;
+  @override
+  bool get waitsForRole => _noRole;
+  bool _noRole = false, _welcomed = false;
+  String _me = '', _terms = '';
+
+  /// What is still open for this person. True when the pages can load.
+  Future<bool> _greet(int mine) async {
+    final [steps, me] =
+        await Future.wait([api.get('/auth/onboarding'), api.get('/auth/me')]);
+    if (mine != _load) return false;
+    _me = me['userId'] as String;
+    _terms = '${steps['termsVersion']}';
+    _now
+      ..name = me['name'] as String
+      ..place = textOf(me['location']);
+    if (accounts != null) {
+      final now = AppRole.fromCode('${me['role'] ?? ''}');
+      _noRole = now == null;
+      role = now ?? AppRole.staff;
+    }
+    final needs = Welcome(
+        identity: steps['identityConfirmed'] != true,
+        terms: steps['termsAccepted'] != true,
+        password: accounts != null && steps['passwordPending'] == true,
+        overdue: steps['passwordOverdue'] == true,
+        employeeId: textOf(me['employeeId']));
+    guidesDone.addAll(memory?.getStringList('apeps.guides.$_me') ?? const []);
+    guideCardHidden = memory?.getBool('apeps.noguide.$_me') ?? false;
+    final newHere = accounts != null && memory?.getBool('apeps.welcomed.$_me') != true;
+    if (needs.identity || needs.terms || needs.password || newHere) {
+      // Kept as it was when the pages are already open.
+      welcome ??= needs;
+      return false;
+    }
+    return _welcomed = !_noRole;
+  }
+
+  Future<String?> _ask(Future<void> Function() work) async {
+    try {
+      await work();
+      return null;
+    } on ApiProblem catch (e) {
+      return e.text;
+    }
+  }
+
+  @override
+  Future<String?> welcomeStep(String step) => _ask(() => api.post('/auth/onboarding',
+      {'step': step, if (step == 'terms') 'termsVersion': _terms}));
+
+  @override
+  void finishWelcome() {
+    memory?.setBool('apeps.welcomed.$_me', true);
+    super.finishWelcome();
+    refresh();
+  }
+
+  @override
+  Future<String?> notMe() async {
+    final wrong = await _ask(() => api.post('/auth/onboarding/not-me'));
+    if (wrong == null) await signOut();
+    return wrong;
+  }
+
+  @override
+  Future<String?> changePassword(String now, String next) => _ask(() async =>
+      api.post('/auth/password', {
+        'accessToken': await accounts?.accessToken(),
+        'currentPassword': now,
+        'newPassword': next,
+      }));
+
+  @override
+  void finishGuide(String id) {
+    super.finishGuide(id);
+    memory?.setStringList('apeps.guides.$_me', guidesDone.toList());
+  }
+
+  @override
+  void hideGuideCard() {
+    super.hideGuideCard();
+    memory?.setBool('apeps.noguide.$_me', true);
+  }
+
+  @override
+  String webPage(String name) => '${Uri.parse(api.server).origin}/$name';
+  @override
+  Future<bool> allow(String what) => allowOnPhone(what);
+  @override
+  Future<String?> listen(ValueChanged<String> soFar) => listenOnPhone(soFar);
+
+  @override
+  void signedInNow() {
+    super.signedInNow();
+    refresh();
+  }
+
+  @override
+  Future<void> signOut() async {
+    if (accounts == null || !accounts!.signedIn) return;
+    // Nothing of this person may show up for the next one.
+    _load++;
+    _forget();
+    guidesDone.clear();
+    await super.signOut();
+  }
+
+  void _forget() {
+    _now = _Loaded();
+    _settled.clear();
+    leaveAsked.clear();
+    _welcomed = _noRole = touring = false;
+    welcome = null;
+    _problem = null;
   }
 
   final Api api;
+  @override
+  Store get store => api;
+  @override
+  Future<String?> send(Future<void> Function(Store) work) => _save(() => work(api));
+  @override
+  bool may(String what) => _now.may.contains(what);
+  @override
+  int get unread => _now.unread;
   final Map<AppRole, Map<String, String>> signIns;
   final Future<VisitPhoto?> Function() camera;
   final Future<PdfFile?> Function() files;
@@ -56,6 +209,8 @@ class LiveModel extends SampleModel {
   String? get problem => _problem;
   @override
   String get person => _now.name;
+  @override
+  String get personId => _me;
   @override
   String get place => _now.place;
   @override
@@ -97,9 +252,8 @@ class LiveModel extends SampleModel {
 
   @override
   void viewAs(AppRole r) {
-    _now = _Loaded();
-    _settled.clear();
-    leaveAsked.clear();
+    _load++;
+    _forget();
     api.signIn = signIns[r] ?? const {};
     super.viewAs(r);
     refresh();
@@ -120,9 +274,13 @@ class LiveModel extends SampleModel {
     await Future<void>.delayed(Duration.zero);
     _tell();
     try {
+      if (!_welcomed && !await _greet(mine)) return;
       final fresh = await _Loader(this, _now.names).run();
       // Somebody else may be looking by now.
-      if (mine == _load) _now = fresh;
+      if (mine == _load) {
+        _now = fresh;
+        saves++;
+      }
     } on ApiProblem catch (e) {
       if (mine == _load) _problem = e.text;
     } finally {
@@ -156,6 +314,12 @@ class LiveModel extends SampleModel {
   Future<VisitPhoto?> takePhoto() => camera();
   @override
   Future<PdfFile?> choosePdf(String customer) => files();
+  @override
+  Future<SitePlace> hereNow() => placeNow();
+  @override
+  Future<List<SitePlace>> findPlaces(String words) => findOnMap(words);
+  @override
+  Future<PaperFile?> choosePaper(String from, String name) => paperFromPhone(from);
 
   @override
   Future<String?> photoOf(VisitProof proof) async => proof.photoKey == null
@@ -243,6 +407,28 @@ class LiveModel extends SampleModel {
   Future<String?> quotationShared(Lead l) => _save(() => api
       .post('/sales/quotations/${(quoteOf(l)! as LiveQuote).id}/share'));
 
+  @override
+  Future<String?> agreePrice(Lead l) => _save(() => api
+      .post('/sales/quotations/${(quoteOf(l)! as LiveQuote).id}/finalize'));
+
+  @override
+  Future<String?> handOver(Lead l, {int? amount, DateTime? day}) =>
+      _save(() => api.post('/sales/leads/${l.id}/deal-done', {
+            'route': amount == null ? 'bank' : 'advance',
+            'expectedAmount': amount,
+            'expectedDate': day == null ? null : _iso(day),
+          }));
+
+  @override
+  Future<String?> addBankOrder(Lead l, PdfFile order) => _save(() async {
+        final key = await api.upload('bank-po', 'application/pdf', order.bytes!);
+        await api.post('/sales/leads/${l.id}/finance/bank-po', {'poObjectKey': key});
+      });
+
+  @override
+  Future<String?> loseLead(Lead l, String why) =>
+      _save(() => api.post('/sales/leads/${l.id}/close-lost', {'reason': why}));
+
   // ---- Decisions, leave, attendance, tasks ----
 
   @override
@@ -261,22 +447,13 @@ class LiveModel extends SampleModel {
             'endDate': _iso(DateTime(first.year, first.month, first.day + count - 1)),
             'reason': why,
             'leaveType':
-                _leaveNames.entries.firstWhere((e) => e.value == kind).key,
+                leaveNames.entries.firstWhere((e) => e.value == kind).key,
           }));
 
   @override
-  Future<String?> openPaper(JoiningPapers of, String paper) async {
-    try {
-      final id = (of as LivePapers).ids[paper];
-      final link = await api.get('/hr/onboarding/documents/$id/download-url');
-      final opened = await launchUrl(
-          Uri.parse((link['downloadUrl'] ?? link['url']) as String),
-          mode: LaunchMode.externalApplication);
-      return opened ? null : 'This phone could not open the $paper.';
-    } on ApiProblem catch (e) {
-      return e.text;
-    }
-  }
+  Future<String?> openPaper(JoiningPapers of, String paper) => _openFile(paper,
+      () => api.get(
+          '/hr/onboarding/documents/${(of as LivePapers).ids[paper]}/download-url'));
 
   @override
   DayMark? markOn(int daysAgo, String person) =>
@@ -369,7 +546,7 @@ class LiveModel extends SampleModel {
           aim('Visits', 'achievedVisits', 'visitsTarget', AppColors.amber,
               'team, this month'),
         ],
-      AppRole.finance => [
+      AppRole.finance || AppRole.financeStaff => [
           leftStat('Payments', AppPage.payments),
           Stat('To come', shortRupees(deals.fold<num>(0, (s, d) => s + d.left)), '',
               share(deals.fold<num>(0, (s, d) => s + d.received),
@@ -377,7 +554,7 @@ class LiveModel extends SampleModel {
               green, '${deals.length} deals', AppPage.payments),
           taskStat,
         ],
-      AppRole.hr => super.stats,
+      AppRole.hr || AppRole.staff => super.stats,
       AppRole.ceo => [
           Stat('Sales', '₹${_two(_now.wonCr)}', ' Cr', _now.wonCr > 0 ? 1 : 0,
               green, 'this month', AppPage.analytics),
@@ -390,8 +567,8 @@ class LiveModel extends SampleModel {
 
   @override
   List<Facts> get facts => switch (role) {
-        AppRole.salesManager || AppRole.coordinator => const [],
-        AppRole.finance => deals.isEmpty ? const [] : super.facts,
+        AppRole.salesManager || AppRole.coordinator || AppRole.staff => const [],
+        AppRole.finance || AppRole.financeStaff => deals.isEmpty ? const [] : super.facts,
         AppRole.gmSales => [
             if (_now.targets.isNotEmpty)
               Facts('Your team this month', [
@@ -439,6 +616,8 @@ class LiveModel extends SampleModel {
 class _Loaded {
   bool ready = false;
   String name = '', place = '';
+  Set<String> may = {};
+  int unread = 0;
   double? leaveLeft;
   List<Staff> team = [];
   Map<String, int> prices = {};
@@ -484,6 +663,7 @@ class _Loader {
         if (m['unitName'] case final String n) n,
     ];
     to
+      ..may = {for (final p in me['permissions'] as List? ?? const []) '$p'}
       ..name = me['name'] as String
       ..place = units.isEmpty ? 'All dealerships' : units.join(', ');
     final sells = role == AppRole.salesManager ||
@@ -494,6 +674,7 @@ class _Loader {
     await Future.wait([
       _tasks(),
       _meetings(),
+      _news(),
       if (role.isMarked) _ownDays(month),
       if (sells) _leads(role),
       if (role == AppRole.salesManager || role == AppRole.gmSales) _targets(month, role, id),
@@ -504,8 +685,8 @@ class _Loader {
       if (role == AppRole.hr) _leave('hr'),
       if (role == AppRole.gmSales || role == AppRole.hr || role == AppRole.ceo)
         _finishedTasks(),
-      if (role == AppRole.hr) ...[_team(id), _papers()],
-      if (role == AppRole.finance) _payments(),
+      if (role == AppRole.hr) ...[_team(id), _papers(), _corrections()],
+      if (role.isFinance) _payments(),
       if (role == AppRole.ceo) _company(),
     ]);
     return to..ready = true;
@@ -538,9 +719,18 @@ class _Loader {
               visits[r['id'] as String] = (v as List).cast<_Row>()),
       ]);
     }
+    final orders = <String, String>{};
+    if (role.visits) {
+      await Future.wait([
+        for (final r in rows)
+          if (r['paymentRoute'] == 'bank' && r['status'] == 'finance_handoff')
+            api.get('/sales/leads/${r['id']}/finance/bank-po').then(
+                (po) => orders['${r['id']}'] = '${po['status']}'),
+      ]);
+    }
     for (final r in rows) {
       if (r['status'] == 'closed_lost') continue;
-      final lead = _lead(r, visits[r['id']] ?? const [], role);
+      final lead = _lead(r, visits[r['id']] ?? const [], role, orders['${r['id']}']);
       to.leads.add(lead);
       if (role == AppRole.gmSales &&
           r['paymentRoute'] == 'bank' &&
@@ -558,7 +748,7 @@ class _Loader {
     }
   }
 
-  LiveLead _lead(_Row r, List<_Row> visits, AppRole role) {
+  LiveLead _lead(_Row r, List<_Row> visits, AppRole role, String? order) {
     final worth = double.tryParse('${r['estimatedValue']}') ?? 0;
     final wants = [
       for (final m in r['machines'] as List)
@@ -576,7 +766,7 @@ class _Loader {
     final quote = to.quotes
         .where((q) => (q as LiveQuote).leadId == r['id'])
         .firstOrNull as LiveQuote?;
-    final (need, next) = _next(r, booked.firstOrNull, done.firstOrNull, quote, role);
+    final (need, next) = _next(r, booked.firstOrNull, done.firstOrNull, quote, role, order);
     final lead = LiveLead(
         id: r['id'] as String,
         gstin: r['gstin'] as String?,
@@ -584,6 +774,12 @@ class _Loader {
         bookedVisit: booked.firstOrNull?['id'] as String?,
         customer: (r['customerName'] ?? r['title'] ?? 'No name') as String,
         contact: (r['contactPerson'] ?? 'No contact yet') as String,
+        phone: r['contactNo'] as String?,
+        owes: status == 'payment_pursuit',
+        owner: r['assignedToName'] as String?,
+        mapPlace: r['latitude'] == null
+            ? '${r['location'] ?? r['town'] ?? ''}'
+            : '${r['latitude']},${r['longitude']}',
         place: (r['town'] ?? r['location'] ?? 'No place yet') as String,
         machine: wants.isEmpty ? 'No machine yet' : machineText(wants),
         value: shortRupees(worth * 1e7),
@@ -611,11 +807,16 @@ class _Loader {
 
   /// What the person has to do now, worked out from where things stand.
   (LeadNeed, String) _next(
-      _Row r, _Row? booked, _Row? done, LiveQuote? quote, AppRole role) {
+      _Row r, _Row? booked, _Row? done, LiveQuote? quote, AppRole role, String? order) {
     final status = r['status'] as String;
     if (status == 'closed_won') return (LeadNeed.nothing, 'Order won');
     if (r['approvalStatus'] == 'pending') {
       return (LeadNeed.nothing, 'Waiting for the GM to approve this lead');
+    }
+    if (order == 'none' || order == 'rejected') {
+      return (LeadNeed.bankOrder, order == 'none'
+          ? 'Add the bank\'s order when it comes'
+          : 'The bank\'s order was sent back. Add it again');
     }
     if (status == 'finance_handoff') {
       return (LeadNeed.nothing, r['paymentRoute'] == 'bank'
@@ -653,9 +854,9 @@ class _Loader {
           : 'Visit approved. Quotation is next'),
       QuoteStatus.asked => (LeadNeed.nothing, 'Quotation is being prepared'),
       QuoteStatus.ready => (LeadNeed.shareQuotation, 'Quotation is ready to share'),
-      QuoteStatus.shared => (LeadNeed.nothing, quote!.isFinal
-          ? 'Final price agreed. Hand it to Finance'
-          : 'Quotation shared. Agree on the final price'),
+      QuoteStatus.shared => quote!.isFinal
+          ? (LeadNeed.handOver, 'Final price agreed. Hand it to Finance')
+          : (LeadNeed.finalPrice, 'Quotation shared. Agree on the final price'),
     };
   }
 
@@ -786,6 +987,8 @@ class _Loader {
         facts: [('Machine', lead.machine), ('Value', lead.value),
           ('Added by', '${po['uploadedByName']}')],
         whyNot: const ['Not clear', 'Wrong amount', 'Wrong customer'],
+        paper: () => _openFile('bank\'s order',
+            () => api.post('/media/presign-download', {'objectKey': po['objectKey']})),
         send: (yes, reason) => api.post(
             '/sales/leads/${lead.id}/finance/bank-po/verify',
             {'approve': yes, 'note': reason.isEmpty ? null : reason})));
@@ -795,12 +998,12 @@ class _Loader {
     for (final l in await api.get('/hr/leave-requests?queue=$queue') as List) {
       final from = _day(l['startDate']), until = _day(l['endDate']);
       final n = until.difference(from).inDays + 1;
-      final kind = _leaveNames[l['leaveType']] ?? 'Leave';
+      final kind = leaveNames[l['leaveType']] ?? 'Leave';
       final left = l['availableLeaveBalance'] as num?;
       to.work.add(WorkItem(AppPage.approvals, 'Leave', l['employeeName'] as String,
           '$kind, ${n == 1 ? '1 day' : '$n days'}', 'Open', _yesNo,
           facts: [
-            ('Role', _roleName('${l['role']}')),
+            ('Role', roleName('${l['role']}')),
             ('From', shortDate(from)),
             ('For', n == 1 ? '1 day' : '$n days'),
             ('Why', '${l['reason']}'),
@@ -839,10 +1042,26 @@ class _Loader {
     to.team = [
       for (final e in await api.get('/hr/admin/employees') as List)
         if (e['id'] != me)
-          Staff(e['name'] as String, _roleName('${e['role_code']}'),
+          Staff(e['name'] as String, roleName('${e['role_code']}'),
             (e['unit_name'] ?? 'Head office') as String, e['id'] as String),
     ]..sort((a, b) => '${a.place} ${a.name}'.compareTo('${b.place} ${b.name}'));
     await model._loadMonth(to, SampleModel.today);
+  }
+
+  /// Days somebody forgot to apply for.
+  Future<void> _corrections() async {
+    for (final r in rowsOf(await api.get('/hr/regularisation-requests?queue=hr'))) {
+      if (r['status'] != 'pending') continue;
+      final days = [for (final d in r['days'] as List) shortDate(_day(d))].join('; ');
+      final kind = leaveNames[r['leaveTypeCode']] ?? 'Leave';
+      to.work.add(WorkItem(AppPage.approvals, 'Attendance to correct',
+          r['employeeName'] as String, '$kind for $days', 'Open', _yesNo,
+          facts: [('Role', roleName('${r['role']}')), ('Days', days), ('Change to', kind),
+            ('Why', '${r['reason']}')],
+          whyNot: const ['Not enough leave left', 'They were at work', 'Asked too late'],
+          send: (yes, reason) => api.post('/hr/regularisation-requests/${r['id']}/decision',
+              {'approve': yes, 'note': reason.isEmpty ? null : reason})));
+    }
   }
 
   static const _paperNames = {
@@ -857,7 +1076,7 @@ class _Loader {
     for (final docs in people.values) {
       final papers = LivePapers(
           '${docs.first['employeeName']}',
-          [_roleName('${docs.first['employeeRole']}'), ?docs.first['employeeUnit'] as String?]
+          [roleName('${docs.first['employeeRole']}'), ?docs.first['employeeUnit'] as String?]
               .join(', '),
           {
             for (final d in docs)
@@ -1026,11 +1245,16 @@ class _Loader {
     }
   }
 
+  Future<void> _news() async {
+    final news = await api.get('/notifications?unread=true');
+    to.unread = news is Map ? (news['unreadCount'] as num).toInt() : 0;
+  }
+
   Future<void> _meetings() async {
     for (final m in await api.get('/meetings') as List) {
       if (m['date'] == null || m['status'] == 'CANCELLED') continue;
       to.events.add(DayEvent(_day(m['date']), _minutes(m['time']), m['title'] as String,
-          '${m['location'] ?? m['agenda'] ?? 'Meeting'}'));
+          '${m['location'] ?? m['agenda'] ?? 'Meeting'}', meeting: m as _Row));
     }
   }
 
@@ -1054,7 +1278,7 @@ class _Loader {
       model.leaveAsked.remove(model.role);
       return;
     }
-    final what = '${_leaveNames[last['leaveType']] ?? 'Leave'} from '
+    final what = '${leaveNames[last['leaveType']] ?? 'Leave'} from '
         '${shortDate(_day(last['startDate']))}';
     final gm = last['gmApprovalStatus'], hr = last['hrApprovalStatus'];
     model.leaveAsked[model.role] = gm == 'rejected' || hr == 'rejected'
@@ -1082,8 +1306,17 @@ class LiveLead extends Lead {
     required super.step,
     required super.need,
     required super.next,
+    required super.phone,
+    required this.owner,
+    required this.owes,
+    required this.mapPlace,
   });
-  final String id;
+  @override
+  final String id, mapPlace;
+  @override
+  final String? owner;
+  @override
+  final bool owes;
   final String? bookedVisit;
   @override
   final String? gstin;
@@ -1130,7 +1363,9 @@ class LiveDeal extends Deal {
 class LiveTask extends TaskItem {
   LiveTask(this.id, this.status, this.canClose, super.title, super.from, super.due,
       super.group, super.minutes);
-  final String id, status;
+  @override
+  final String id;
+  final String status;
   final bool canClose;
 }
 
@@ -1142,28 +1377,11 @@ class LivePapers extends JoiningPapers {
 
 // ---- Codes and dates ----
 
-const _leaveNames = {
-  'cl': 'Casual leave', 'sl': 'Sick leave', 'el': 'Earned leave',
-  'comp_off': 'Comp off', 'lwp': 'Leave without pay',
-};
 const _markCodes = {
   DayMark.present: 'PP', DayMark.holiday: 'HLD', DayMark.casual: 'CL',
   DayMark.sick: 'SL', DayMark.earned: 'EL', DayMark.compOff: 'CO',
   DayMark.unpaid: 'LWP',
 };
-
-String _roleName(String code) => switch (code) {
-      'sales_manager' => 'Sales Manager',
-      'sales_executive' => 'Sales Coordinator',
-      'gm_sales' => 'GM - Sales',
-      'finance_manager' => 'Finance Manager',
-      'finance_executive' => 'Finance Executive',
-      'hr_manager' => 'HR & Admin Manager',
-      'ceo' => 'Managing Director / CEO',
-      _ => code.isEmpty || code == 'null'
-          ? 'Staff'
-          : code[0].toUpperCase() + code.substring(1).replaceAll('_', ' '),
-    };
 
 Map<String, DayMark> _marksIn(List<dynamic> days) => {
       for (final d in days)
@@ -1173,17 +1391,7 @@ Map<String, DayMark> _marksIn(List<dynamic> days) => {
 
 String _two(num v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 String _month(DateTime d) => '${d.year}-${d.month}';
-String _iso(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-    '${d.day.toString().padLeft(2, '0')}';
-
-/// A date with no time, or the day in India of a moment.
-DateTime _day(Object? v) {
-  final text = '$v';
-  return text.length == 10 ? DateTime.parse(text) : DateUtils.dateOnly(_local(v));
-}
-
-DateTime _local(Object? v) =>
-    DateTime.parse('$v').toUtc().add(const Duration(hours: 5, minutes: 30));
+const _iso = isoDay, _day = dayOf, _local = inIndia;
 
 /// "Today, 3:40 pm" or "Tue, 29 Dec, 3:40 pm".
 String _when(Object? v) {
@@ -1203,4 +1411,16 @@ int _minutes(Object? v) {
   final hour = int.parse(m[1]!), half = m[3]?.toLowerCase();
   return (half == null ? hour : hour % 12 + (half == 'pm' ? 12 : 0)) * 60 +
       int.parse(m[2] ?? '0');
+}
+
+Future<String?> _openFile(String name, Future<Object?> Function() ask) async {
+  try {
+    final link = await ask() as Map;
+    final opened = await launchUrl(
+        Uri.parse((link['downloadUrl'] ?? link['url']) as String),
+        mode: LaunchMode.externalApplication);
+    return opened ? null : 'This phone could not open the $name.';
+  } on ApiProblem catch (e) {
+    return e.text;
+  }
 }

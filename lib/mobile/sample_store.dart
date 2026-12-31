@@ -1,0 +1,398 @@
+import 'dart:typed_data';
+
+import 'dates.dart';
+import 'jobs.dart';
+import 'sample_data.dart';
+import 'store.dart';
+
+/// Stands in for the server in the samples: the same questions and the same
+/// shapes, with made-up answers that are kept until the app is closed.
+class SampleStore implements Store {
+  SampleStore(this.model);
+  final SampleModel model;
+  int _made = 0;
+  String get _newId => 'new-${++_made}';
+  static String _day(int days) => isoDay(SampleModel.inDays(days));
+  static String _ago(int days, [int hour = 10]) =>
+      SampleModel.inDays(-days).add(Duration(hours: hour)).toIso8601String();
+
+  static const _codes = {
+    'Sales Manager': 'sales_manager', 'Sales Coordinator': 'sales_executive',
+    'GM - Sales': 'gm_sales', 'Finance Manager': 'finance_manager',
+    'Finance Executive': 'finance_executive', 'HR & Admin Manager': 'hr_manager',
+    'Managing Director / CEO': 'ceo',
+  };
+  static String _manager(String name, String job) => switch (job) {
+        'Managing Director / CEO' => '',
+        'Sales Manager' || 'Sales Coordinator' => 'Meera Iyer',
+        'Finance Executive' => 'Vikram Jain',
+        'GM - Sales' || 'Finance Manager' || 'HR & Admin Manager' => 'Arvind Mehta',
+        _ => 'Neha Gupta',
+      };
+  static const _all = [
+    Staff('Arvind Mehta', 'Managing Director / CEO', 'Head office'),
+    Staff('Neha Gupta', 'HR & Admin Manager', 'Head office'),
+    ...staff,
+  ];
+
+  late final notifications = <Json>[
+    _note('task.assigned', 'New task for you', 'Meera gave you: Send machine photos.',
+        0, 'task'),
+    _note('visit.hr_approved', 'Your visit counts now',
+        'HR approved your visit to Hasdeo Earthmovers.', 0, 'visit'),
+    _note('leave.gm_approved', 'Leave: your manager said yes', 'It is with HR now.', 1,
+        'leave', read: true),
+  ];
+  Json _note(String event, String title, String text, int days, String kind,
+          {bool read = false}) =>
+      {'id': _newId, 'eventType': event, 'title': title, 'message': text,
+        'occurredAt': _ago(days, 8), 'read': read, 'subject': {'kind': kind, 'id': title}};
+
+  final _questions = <Json>[];
+  final _progress = <String, List<Json>>{};
+  final _targets = <String, Json>{};
+  var _tiers = <Json>[
+    {'label': '1 to 3 machines', 'min_units': 1, 'max_units': 3, 'incentive_per_unit': 5000},
+    {'label': '4 or more', 'min_units': 4, 'max_units': null, 'incentive_per_unit': 8000},
+  ];
+  late final _prices = {
+    for (final (i, e) in machinePrices.entries.indexed)
+      e.key: [_price(e.value, 'Price sheet', 40 + i)],
+  };
+  Json _price(int price, String note, int days) => {
+        'standardPrice': price, 'minPrice': price * 95 ~/ 100, 'maxPrice': price * 108 ~/ 100,
+        'insuranceAmount': price * 12 ~/ 1000, 'registrationAmount': 45000,
+        'validFrom': _day(-days), 'note': note, 'setByName': 'Meera Iyer', 'setAt': _ago(days),
+      };
+  late final _gst = <Json>[
+    {'ratePercent': 18, 'validFrom': _day(-90), 'changedByName': 'Vikram Jain',
+      'reason': 'Current rate'},
+  ];
+  late final _customers = <Json>[
+    _customer('Hasdeo Earthmovers', 'Korba', 'Rakesh Sinha', 'Excavator', 2, 12400000, 70),
+    _customer('Tandula Mines', 'Balod', 'Hari Sahu', 'Drill rig', 1, 18500000, 130),
+    _customer('Arpa Aggregates', 'Bilaspur', 'Deepa Rao', 'Crusher plant', 1, 24000000, 210),
+    _customer('Shabari Roads', 'Sukma', 'Nandini Kashyap', 'Self-loading mixer', 3, 11100000, 24),
+  ];
+  Json _customer(String name, String place, String who, String model, int count, int paid,
+          int days) =>
+      {'id': name, 'name': name, 'district': place, 'contactPerson': who, 'contactNo': null,
+        'machines': count, 'totalAmount': paid, 'lastModel': model,
+        'lastInvoiceDate': _day(-days), 'models': [model]};
+  late final _tenders = <Json>[
+    _tender('Road widening, Dhamtari', 'Public Works', 'Dhamtari Road Builders', 'Dhamtari', 42),
+    _tender('Canal lining, Mahasamund', 'Water Resources', 'Mahanadi Infra', 'Mahasamund', 18,
+        known: true),
+    _tender('Village road, Kanker', 'Rural Works', 'Kanker Infra', 'Kanker', 6.2),
+  ];
+  Json _tender(String title, String office, String winner, String place, num value,
+          {bool known = false}) =>
+      {'id': _newId, 'title': title, 'division': office, 'awardee': winner, 'location': place,
+        'order_value_cr': value, 'order_date': _day(-9), 'contact_person': null,
+        'contact_no': null, 'is_existing_customer': known, 'lead_id': null,
+        'lead_assigned_to': null};
+  late final _papers = <Json>[
+    for (final d in model.deals)
+      {'id': d.customer, 'customer_name': d.customer, 'dealership': d.dealership,
+        'deal_value': '${d.price}', 'paperwork_status': 'pending', 'registration_number': null,
+        'invoice_number': null, 'payment_status': d.received >= d.price && d.price > 0
+            ? 'payment_received' : 'pending', 'sales_employee_name': d.by},
+  ];
+  final _leaveTypes = <Json>[
+    {'code': 'cl', 'label': 'Casual leave', 'annualEntitlement': 12},
+    {'code': 'sl', 'label': 'Sick leave', 'annualEntitlement': 8},
+    {'code': 'el', 'label': 'Earned leave', 'annualEntitlement': 15},
+    {'code': 'comp_off', 'label': 'Comp off', 'annualEntitlement': null},
+  ];
+  final _shifts = <Json>[
+    {'id': 'office', 'label': 'Office', 'startTime': '09:30', 'endTime': '18:30', 'graceMinutes': 10},
+    {'id': 'workshop', 'label': 'Workshop', 'startTime': '08:00', 'endTime': '17:00', 'graceMinutes': 15},
+  ];
+  final _corrections = <Json>[];
+  final _own = <Json>[];
+
+  Json _person(Staff s) => {
+        'id': s.name, 'employee_id': 'HG-0000', 'name': s.name, 'email': null, 'phone': null,
+        'role_code': _codes[s.job] ?? s.job, 'role': _codes[s.job] ?? s.job,
+        'unit_name': s.place, 'unitName': s.place, 'location': s.place,
+        'managerId': _manager(s.name, s.job), 'managerName': _manager(s.name, s.job),
+        'isActive': true,
+      };
+
+  List<Json> _month(int year, int month) {
+    final last = DateTime(year, month + 1, 0).day, today = SampleModel.today;
+    return [
+      for (var d = 1; d <= last; d++)
+        if (!DateTime(year, month, d).isAfter(today))
+          {'id': isoDay(DateTime(year, month, d)), 'workDate': isoDay(DateTime(year, month, d)),
+            'absenceCode': SampleModel.isDayOff(DateTime(year, month, d)) || d == 26
+                ? 'HLD' : d == 9 ? 'SL' : d == 17 ? null : 'PP',
+            'isLate': d == 12, 'leaveStatus': 'not_applicable'},
+    ];
+  }
+
+  @override
+  Future<dynamic> get(String path) async {
+    final uri = Uri.parse(path), at = uri.pathSegments, ask = uri.queryParameters;
+    int part(String name) => int.parse(ask[name]!);
+    switch (at) {
+      case ['auth', 'me']:
+        final r = model.role;
+        return {'userId': r.person, 'name': r.person, 'employeeId': 'HG-0000', 'email': null,
+          'phone': null, 'location': r.place, 'managerName': _manager(r.person, r.label),
+          'memberships': [{'unitName': r.place, 'roleLabel': r.label}]};
+      case ['notifications']:
+        return {'rows': notifications,
+          'unreadCount': notifications.where((n) => n['read'] != true).length};
+      case ['tasks', 'assignees']:
+        return [
+          for (final s in _all)
+            if (s.name != model.role.person)
+              {'userId': s.name, 'name': s.name, 'roleCode': _codes[s.job] ?? s.job},
+        ];
+      case ['tasks', final id, 'events']:
+        return [{'fromStatus': null, 'toStatus': 'assigned', 'actorName': 'Meera Iyer',
+          'note': null, 'recordedAt': _ago(2)},
+          if (_task(id).done)
+            {'fromStatus': 'in_progress', 'toStatus': 'closed', 'actorName': model.role.person,
+              'note': null, 'recordedAt': _ago(0)}];
+      case ['tasks', final id, 'progress']:
+        return _progress[id] ?? const [];
+      case ['tasks', final id]:
+        final t = _task(id), last = _progress[id]?.first;
+        return {'id': id, 'title': t.title, 'description': null,
+          'status': t.done ? 'closed' : last == null ? 'assigned' : 'in_progress',
+          'assigneeName': model.role.person, 'assignerName': t.from.replaceFirst('From ', ''),
+          'isSelfAssigned': t.from == 'Added by you', 'isOverdue': t.group == TaskGroup.late,
+          'due': t.due, 'progressPct': t.done ? 100 : last?['percent'],
+          'allowedTransitions': t.done ? const [] : const ['closed'],
+          'canReportProgress': !t.done};
+      case ['sales', 'leads', final id, 'history']:
+        final bought = _customers.where((c) => c['name'] == id).firstOrNull;
+        return {
+          'customer': bought == null ? null : {'name': id, 'since': bought['lastInvoiceDate']},
+          'summary': {'machines': bought?['machines'] ?? 0,
+            'totalAmount': bought?['totalAmount'] ?? 0},
+          'purchases': bought == null ? const [] : _sales(bought),
+          'leads': const []};
+      case ['sales', 'monthly-targets']:
+        final all = [
+          for (final (i, s) in staff.where((s) => s.job == 'Sales Manager').indexed)
+            {'employeeId': s.name, 'employeeName': s.name, 'unitsTarget': 5, 'visitsTarget': 20,
+              'isSet': true, 'achievedUnits': [3, 5, 1][i], 'achievedVisits': [14, 17, 8][i],
+              ...?_targets['${s.name} ${part('year')} ${part('month')}']},
+        ];
+        return model.role.visits
+            ? all.where((t) => t['employeeId'] == model.role.person).toList() : all;
+      case ['sales', 'team-users']:
+        return [for (final s in staff) if (s.job.contains('Sales')) _person(s)];
+      case ['sales', 'incentive-tiers']:
+        return _tiers;
+      case ['sales', 'incentives']:
+        return [
+          {'employee_name': 'Rajat Sharma', 'sale_value': '3700000', 'incentive_earned': '5000',
+            'status': 'pending', 'date_earned': _day(-6)},
+        ];
+      case ['sales', 'products']:
+        return [
+          for (final e in _prices.entries)
+            {'id': e.key, 'name': e.key, 'category': e.key, 'version': null, 'isActive': true,
+              'imageUrl': null, 'price': e.value.first},
+        ];
+      case ['sales', 'products', final id, 'price-history']:
+        return _prices[id]!;
+      case ['sales', 'gst-rates']:
+        return _gst;
+      case ['sales', 'customer-directory']:
+        return _customers;
+      case ['sales', 'customers', final id, 'sales']:
+        return _sales(_customers.firstWhere((c) => c['id'] == id));
+      case ['sales', 'tenders']:
+        return {'rows': _tenders, 'total': _tenders.length};
+      case ['sales', 'finance', 'tickets']:
+        return _papers;
+      case ['hr', 'attendance']:
+        return _month(part('year'), part('month'));
+      case ['hr', 'leave-balance']:
+        return const [
+          {'code': 'cl', 'label': 'Casual leave', 'annualEntitlement': 12, 'balance': 5, 'takenDays': 7},
+          {'code': 'sl', 'label': 'Sick leave', 'annualEntitlement': 8, 'balance': 3, 'takenDays': 5},
+        ];
+      case ['hr', 'leave-requests']:
+        return [
+          if (model.leaveAsked[model.role] case final asked?)
+            {'leaveType': 'cl', 'startDate': _day(1), 'endDate': _day(1), 'reason': asked,
+              'gmApprovalStatus': 'pending', 'hrApprovalStatus': 'pending'},
+          {'leaveType': 'sl', 'startDate': _day(-20), 'endDate': _day(-20), 'reason': 'Fever',
+            'gmApprovalStatus': 'approved', 'hrApprovalStatus': 'approved'},
+        ];
+      case ['hr', 'regularisation-requests']:
+        return _corrections;
+      case ['hr', 'leave-types']:
+        return _leaveTypes;
+      case ['hr', 'shifts']:
+        return _shifts;
+      case ['hr', 'admin', 'employees']:
+        return [for (final s in _all) _person(s)];
+      case ['hr', 'admin', 'employees', _, 'documents']:
+        return {'leaveRequests': [
+          {'leave_type': 'cl', 'start_date': _day(-15), 'end_date': _day(-14),
+            'reason': 'Family work', 'gm_approval_status': 'approved',
+            'hr_approval_status': 'approved'},
+        ]};
+      case ['hr', 'onboarding', 'documents']:
+        return _own;
+      case ['assistant', 'help', 'mine']:
+        return _questions;
+      case ['org']:
+        return {'people': [for (final s in _all) _person(s)]};
+      case ['resources', 'videos']:
+        return const [
+          {'title': 'How Sales works', 'description': 'Leads, visits, quotations and targets.', 'url': ''},
+          {'title': 'How Finance works', 'description': 'Payments, invoices and paperwork.', 'url': ''},
+          {'title': 'How HR works', 'description': 'Attendance, leave and joining papers.', 'url': ''},
+        ];
+    }
+    throw ApiProblem('The samples have nothing at $path.');
+  }
+
+  TaskItem _task(String id) => model.tasks.firstWhere((t) => t.id == id,
+      orElse: () => throw const ApiProblem('This task is not here any more.'));
+  List<Json> _sales(Json c) => [
+        {'modelName': c['lastModel'], 'invoiceDate': c['lastInvoiceDate'],
+          'amount': c['totalAmount'], 'invoiceNo': 'HG/118', 'district': c['district']},
+      ];
+
+  @override
+  Future<dynamic> post(String path, [Json body = const {}]) async {
+    switch (Uri.parse(path).pathSegments) {
+      case ['notifications', 'read-all']:
+        for (final n in notifications) {
+          n['read'] = true;
+        }
+      case ['notifications', final id, 'read']:
+        notifications.firstWhere((n) => n['id'] == id)['read'] = true;
+      case ['tasks']:
+        final to = body['assigneeId'], day = body['deadlineDate'];
+        if (to != null && to != model.role.person) return {};
+        final date = day == null ? null : dayOf(day);
+        final today = date == SampleModel.today;
+        model.tasks.add(TaskItem(body['title'] as String, 'Added by you',
+            date == null ? 'No date' : [today ? 'Today' : shortDate(date), ?body['deadlineTime']]
+                .join(', '),
+            today ? TaskGroup.today : TaskGroup.later));
+      case ['tasks', final id, 'progress']:
+        (_progress[id] ??= []).insert(0, {...body, 'reportedByName': model.role.person,
+          'reportedAt': _ago(0)});
+      case ['meetings']:
+        final time = '${body['time'] ?? ''}'.split(RegExp('[: ]'));
+        model.events.add(DayEvent(dayOf(body['date']),
+            time.length < 3 ? -1 : (int.parse(time[0]) % 12 + (time[2] == 'PM' ? 12 : 0)) * 60 +
+                int.parse(time[1]),
+            body['title'] as String, '${body['location'] ?? body['agenda'] ?? 'Meeting'}',
+            meeting: {...body, 'id': _newId, 'attendees': body['attendees'] ?? const []}));
+      case ['sales', 'leads']:
+        final machines = rowsOf(body['machines']);
+        final cr = numOf(body['estimatedValue']);
+        model.leads.add(Lead(
+            customer: body['customerName'] as String,
+            contact: '${body['contactPerson']}', place: '${body['town']}',
+            machine: machineText([
+              for (final m in machines) QuoteLine('${m['modelId']}', m['quantity'] as int, null),
+            ]),
+            value: shortRupees(cr * 1e7), lakh: (cr * 100).round(), step: LeadStep.intro,
+            need: LeadNeed.bookVisit, next: 'Needs a visit booked'));
+      case ['sales', 'leads', 'assign']:
+        final t = _tenders.firstWhere((t) => t['id'] == body['tenderId']);
+        t['lead_id'] = _newId;
+        t['lead_assigned_to'] = body['assignedTo'];
+      case ['sales', 'leads', _, 'reassign']:
+        break;
+      case ['sales', 'monthly-targets']:
+        final key = '${body['employeeId']} ${body['year']} ${body['month']}';
+        _targets[key] = {'unitsTarget': body['unitsTarget'], 'visitsTarget': body['visitsTarget']};
+      case ['sales', 'incentive-tiers']:
+        _tiers = [
+          for (final t in rowsOf(body['tiers']))
+            {'label': t['label'], 'min_units': t['minUnits'], 'max_units': t['maxUnits'],
+              'incentive_per_unit': t['incentivePerUnit']},
+        ];
+      case ['sales', 'products', final id, 'price']:
+        _prices[id]!.insert(0, {...body, 'validFrom': _day(0), 'setByName': model.role.person});
+        model.prices[id] = body['standardPrice'] as int;
+      case ['sales', 'gst-rates']:
+        _gst.insert(0, {...body, 'validFrom': _day(0), 'changedByName': model.role.person});
+      case ['sales', 'customers']:
+        _customers.add({'id': body['name'], 'name': body['name'], 'district': body['location'],
+          'contactPerson': body['contactPerson'], 'contactNo': body['contactNo'], 'machines': 0,
+          'totalAmount': 0, 'lastModel': null, 'lastInvoiceDate': null});
+      case ['sales', 'tenders']:
+        _tenders.insert(0, {...body, 'id': _newId, 'is_existing_customer': false, 'lead_id': null});
+      case ['sales', 'finance', 'tickets', final id, 'paperwork']:
+        _papers.firstWhere((p) => p['id'] == id).addAll({
+          'paperwork_status': body['paperworkStatus'],
+          'registration_number': body['registrationNumber'],
+          'invoice_number': body['invoiceNumber'],
+        });
+      case ['hr', 'leave-types', 'entitlement']:
+        _leaveTypes.firstWhere((t) => t['code'] == body['leaveTypeCode'])['annualEntitlement'] =
+            body['annualEntitlement'];
+      case ['hr', 'shifts']:
+        _shifts.add({...body, 'id': _newId});
+      case ['hr', 'regularisation-requests']:
+        _corrections.insert(0, {...body, 'days': body['dayIds'], 'status': 'pending'});
+      case ['hr', 'onboarding', 'documents']:
+        _own
+          ..removeWhere((p) => p['docType'] == body['docType'])
+          ..add({...body, 'id': body['docType'], 'status': 'uploaded'});
+      case ['assistant', 'chat']:
+        return {'reply': _answer('${body['message']}'), 'source': 'Sample answer',
+          'actions': const []};
+      case ['assistant', 'help']:
+        _questions.insert(0, {'message': body['message'], 'status': 'open', 'adminNote': null,
+          'createdAt': _ago(0)});
+      default:
+        throw ApiProblem('The samples cannot do $path.');
+    }
+    return {};
+  }
+
+  String _answer(String question) {
+    final q = question.toLowerCase();
+    if (q.contains('task')) return 'You have ${model.openTasks} tasks to do, ${model.lateTasks} of them late.';
+    if (q.contains('visit')) {
+      final n = model.eventsOn(SampleModel.today).where((e) => e.lead != null).length;
+      return 'You have $n visits today.';
+    }
+    if (q.contains('leave')) return 'You have ${model.leaveLeft?.round()} leave days left.';
+    return 'In the samples I can answer about tasks, visits and leave. '
+        'With the server I can answer about all your work.';
+  }
+
+  @override
+  Future<dynamic> patch(String path, Json body) async {
+    if (Uri.parse(path).pathSegments case ['tasks', final id, 'status']) {
+      _task(id).done = body['status'] == 'closed';
+    } else if (Uri.parse(path).pathSegments case ['meetings', final id]) {
+      model.events.removeWhere((e) => e.meeting?['id'] == id);
+      if (body['status'] != 'CANCELLED') await post('/meetings', body);
+    }
+    return {};
+  }
+
+  @override
+  Future<dynamic> put(String path, Json body) async => {};
+
+  @override
+  Future<dynamic> delete(String path) async {
+    if (Uri.parse(path).pathSegments case ['notifications', final id]) {
+      notifications.removeWhere((n) => n['id'] == id);
+    } else if (path.startsWith('/hr/onboarding')) {
+      _own.removeWhere((p) => path.endsWith('${p['id']}'));
+    }
+    return {};
+  }
+
+  @override
+  Future<String> sendFile(String place, Json ask, String type, Uint8List bytes) async => 'sample';
+}

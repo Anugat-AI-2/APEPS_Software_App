@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../compact.dart';
+import '../components.dart';
 import '../jobs.dart';
+import '../kit.dart';
 import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'help_page.dart';
+import 'task_pages.dart';
 
 /// Late first, then today, then later. Tap the circle to finish.
 class TasksTab extends StatelessWidget {
@@ -14,20 +17,22 @@ class TasksTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
-    final open = model.openTasks, late = model.lateTasks;
+    final left = model.openTasks, late = model.lateTasks;
     final done = model.tasks.where((t) => t.done).toList();
     return CompactPage(
       title: 'Tasks',
-      subtitle: open == 0
+      subtitle: left == 0
           ? 'All done'
-          : '$open to do${late > 0 ? ', $late late' : ''}',
+          : '$left to do${late > 0 ? ', $late late' : ''}',
       onHelp: () => openHelp(context),
+      footer: PrimaryButton('New task',
+          icon: Icons.add_rounded, onPressed: () => open(context, const AddTaskPage())),
       children: [
         AppCard(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(
-                open == 0
+                left == 0
                     ? 'You have finished everything'
                     : '${done.length} of ${model.tasks.length} done',
                 style: AppText.row),
@@ -38,7 +43,7 @@ class TasksTab extends StatelessWidget {
                 track: AppColors.wash),
             const SizedBox(height: 7),
             Text(
-                open == 0
+                left == 0
                     ? 'New tasks will show up here.'
                     : 'Tap a circle when the work is done.',
                 style: AppText.meta),
@@ -72,7 +77,9 @@ class _TaskRow extends StatelessWidget {
         DoneCircle(task: task),
         const SizedBox(width: 8),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: InkWell(
+            onTap: () => open(context, TaskPage(task.id)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(task.title,
                 style: AppText.row.copyWith(
                   color: task.done ? AppColors.inkMuted : null,
@@ -89,8 +96,9 @@ class _TaskRow extends StatelessWidget {
                 TextSpan(text: task.from),
               ]),
               style: AppText.meta),
-          ]),
+          ])),
         ),
+        const Icon(Icons.chevron_right_rounded, color: AppColors.inkMuted),
       ]),
     );
   }

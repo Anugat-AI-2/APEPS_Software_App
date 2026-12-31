@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../compact.dart';
+import '../components.dart';
 import '../dates.dart';
+import '../kit.dart';
 import '../lead_widgets.dart';
 import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'help_page.dart';
+import 'task_pages.dart';
 
 /// Seven days across the top, one day below.
 class CalendarTab extends StatefulWidget {
@@ -26,6 +29,9 @@ class _CalendarTabState extends State<CalendarTab> {
       title: 'Calendar',
       subtitle: 'Your next 7 days',
       onHelp: () => openHelp(context),
+      footer: PrimaryButton('New meeting',
+          icon: Icons.add_rounded,
+          onPressed: () => open(context, MeetingPage(day: SampleModel.inDays(_day)))),
       children: [
         AppCard(
           padding: const EdgeInsets.all(5),

@@ -38,7 +38,7 @@ class PageBackground extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) =>
-      ColoredBox(color: AppColors.canvas, child: SizedBox.expand(child: child));
+      Material(color: AppColors.canvas, child: SizedBox.expand(child: child));
 }
 
 enum Tone { amber, blue, green, red, grey }

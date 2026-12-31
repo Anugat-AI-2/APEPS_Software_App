@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../guides.dart';
+import '../kit.dart';
 import '../lead_widgets.dart';
+import '../roles.dart';
 import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'everyone_pages.dart';
 
 void openHelp(BuildContext context) => Navigator.of(context)
     .push(MaterialPageRoute(builder: (_) => const HelpPage()));
@@ -73,12 +76,15 @@ class _HelpPageState extends State<HelpPage> {
               ]),
             const GroupTitle('Still stuck?'),
             RowGroup(indent: 66, children: [
+              LinkRow(Icons.auto_awesome_rounded, 'Ask APEPS', 'Type or say your question',
+                  tone: Tone.amber, onTap: () => openPage(context, AppPage.assistant)),
+              LinkRow(Icons.play_circle_outline_rounded, 'How-to videos', 'Watch how a job is done',
+                  onTap: () => openPage(context, AppPage.videos)),
               CompactRow(
-                leading: const IconTile(Icons.call_outlined, tone: Tone.green, size: 40),
-                title: 'Call your administrator',
-                text: 'Speak to a person',
-                onTap: () => showNote(
-                    context, 'In the finished app this calls your administrator.'),
+                leading: const IconTile(Icons.support_agent_rounded, tone: Tone.green, size: 40),
+                title: 'Ask a person',
+                text: 'Your administrator answers in the app',
+                onTap: () => open(context, const AskPersonPage()),
                 trailing: const Icon(Icons.chevron_right_rounded,
                     color: AppColors.inkMuted)),
               CompactRow(
