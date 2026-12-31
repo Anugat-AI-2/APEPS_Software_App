@@ -27,7 +27,10 @@ class CompactPage extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(16, pad.top + 10, 16, pad.bottom + 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            const SizedBox(width: 4),
+            if (ModalRoute.of(context)?.isFirst ?? true)
+              const SizedBox(width: 4)
+            else
+              const BackButton(),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, style: AppText.pageTitle),
@@ -204,7 +207,9 @@ class GroupTitle extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(left: 4, top: 8),
         child: Row(children: [
-          Text(text, style: AppText.section),
+          Flexible(
+              flex: action == null ? 1 : 0,
+              child: Text(text, style: AppText.section)),
           if (count > 0) ...[const SizedBox(width: 7), CountBadge(count)],
           const SizedBox(width: 8, height: 44),
           if (action != null) Expanded(

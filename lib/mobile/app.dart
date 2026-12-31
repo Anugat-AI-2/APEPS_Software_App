@@ -3,13 +3,17 @@ import 'package:flutter/material.dart';
 import 'components.dart';
 import 'onboarding/intro_flow.dart';
 import 'onboarding/tour.dart';
+import 'roles.dart';
 import 'sample_data.dart';
 import 'screens/calendar_tab.dart';
 import 'screens/home_tab.dart';
+import 'screens/help_page.dart';
+import 'screens/more_tab.dart';
 import 'screens/sales_tab.dart';
 import 'screens/tasks_tab.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'work.dart';
 
 class MobileSampleApp extends StatefulWidget {
   const MobileSampleApp({super.key, this.skipIntro = false});
@@ -58,7 +62,7 @@ class _CloseNotes extends NavigatorObserver {
       notes.currentState?.removeCurrentSnackBar();
 }
 
-/// The four tabs and the bar under them.
+/// The role's own four tabs, More, and the bar under them.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
   @override
@@ -72,7 +76,7 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
-    final tasks = model.openTasks;
+    final role = model.role;
     return PopScope(
       // Back from any tab goes to Home first, then leaves the app.
       canPop: model.tab == 0,
@@ -83,22 +87,24 @@ class _AppShellState extends State<AppShell> {
         Scaffold(
           extendBody: true,
           body: PageBackground(
-            child: IndexedStack(index: model.tab, children: [
-              HomeTab(keys: _keys),
-              const SalesTab(),
-              const TasksTab(),
-              const CalendarTab(),
-            ]),
+            child: IndexedStack(
+              key: ValueKey(role),
+              index: model.tab,
+              children: [
+                for (final p in role.bar)
+                  p == AppPage.home ? HomeTab(keys: _keys) : samplePage(context, p),
+              ]),
           ),
           bottomNavigationBar: FloatingBar(
             key: _bar,
             index: model.tab,
             onTap: model.openTab,
             items: [
-              const NavItem(Icons.home_rounded, 'Home'),
-              const NavItem(Icons.handshake_rounded, 'Sales'),
-              NavItem(Icons.task_alt_rounded, 'Tasks', count: tasks),
-              const NavItem(Icons.calendar_month_rounded, 'Calendar'),
+              for (final p in role.bar)
+                NavItem(p.icon, p.label,
+                    count: p == AppPage.tasks
+                        ? model.openTasks
+                        : model.workOn(p).where((w) => w.result == null).length),
             ],
           ),
         ),
@@ -107,14 +113,18 @@ class _AppShellState extends State<AppShell> {
             child: TourOverlay(
               onDone: () => model.setTouring(false),
               stops: [
-                TourStop(_keys.attendance, 'Start your day here',
-                    'Tap "I am here" when you reach work. That marks your attendance.'),
+                if (role.isMarked)
+                  TourStop(_keys.attendance, 'Your attendance',
+                      'HR marks it for you. Check it here, and apply for leave.'),
                 TourStop(_keys.today, 'Your day, in order',
-                    'Visits, meetings and tasks. Tap Log while you are at the site.'),
-                TourStop(_keys.needsYou, 'What is waiting for you',
-                    'Each customer here needs one thing. The button does it.'),
+                    role.visits
+                        ? 'Visits, meetings and tasks. Tap Log while you are at the site.'
+                        : 'Meetings and tasks, in the order they happen.'),
+                if (role.visits ? model.needsYou.isNotEmpty : model.openWork.isNotEmpty)
+                  TourStop(_keys.needsYou, 'What is waiting for you',
+                      'Each row here needs one thing. The button does it.'),
                 TourStop(_bar, 'Move around the app',
-                    'Home, Sales, Tasks and Calendar are always at the bottom.'),
+                    'Your main pages are always at the bottom. More has the rest.'),
                 TourStop(_keys.help, 'Stuck? Tap Help',
                     'Short guides for every job. You can see this tour again there.'),
               ],
@@ -124,3 +134,14 @@ class _AppShellState extends State<AppShell> {
     );
   }
 }
+
+/// The page behind each menu entry.
+Widget samplePage(BuildContext context, AppPage page) => switch (page) {
+      AppPage.sales => const SalesTab(),
+      AppPage.leads => const SalesTab(title: 'Leads'),
+      AppPage.tasks => const TasksTab(),
+      AppPage.calendar => const CalendarTab(),
+      AppPage.analytics => const AnalyticsTab(),
+      AppPage.more => const MoreTab(),
+      _ => WorkPage(page, onHelp: () => openHelp(context)),
+    };

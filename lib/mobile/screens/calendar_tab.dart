@@ -46,8 +46,10 @@ class _CalendarTabState extends State<CalendarTab> {
               leading: const IconTile(Icons.event_available_outlined,
                   tone: Tone.grey, size: 40),
               title: 'Nothing planned',
-              text: 'A good day to book a visit',
-              trailing: SmallButton('Book', soft: true, onPressed: () async {
+              text: model.role.visits
+                  ? 'A good day to book a visit'
+                  : 'New meetings will show up here',
+              trailing: !model.role.visits ? null : SmallButton('Book', soft: true, onPressed: () async {
                 final lead = await pickCustomer(context, 'Book visit');
                 if (lead != null && context.mounted) showBookVisit(context, lead);
               })),

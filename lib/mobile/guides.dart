@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Where "Take me there" goes at the end of a guide.
-enum GuidePlace { home, sales, tasks, calendar }
+import 'roles.dart';
 
 class GuideStep {
   const GuideStep(this.icon, this.title, this.text);
@@ -17,10 +16,16 @@ class Guide {
     required this.place,
     required this.steps,
     this.words = '',
+    this.roles,
   });
+
+  /// Who does this job. Null is everyone.
+  final Set<AppRole>? roles;
   final String id, title;
   final IconData icon;
-  final GuidePlace place;
+
+  /// Where "Take me there" goes at the end.
+  final AppPage place;
   final List<GuideStep> steps;
 
   /// Extra words a person might type when looking for this.
@@ -40,21 +45,23 @@ class Guide {
 
 const guides = <Guide>[
   Guide(
-    id: 'attendance', title: 'Mark your attendance',
-    icon: Icons.how_to_reg_outlined, place: GuidePlace.home,
-    words: 'check in present office time day start punch',
+    id: 'leave', title: 'Apply for leave',
+    icon: Icons.beach_access_outlined, place: AppPage.home,
+    roles: {AppRole.salesManager, AppRole.coordinator, AppRole.gmSales, AppRole.finance},
+    words: 'attendance holiday sick casual present absent day off',
     steps: [
-      GuideStep(Icons.home_outlined, 'Open Home',
-          'Attendance is the first card on your Home screen.'),
-      GuideStep(Icons.touch_app_outlined, 'Tap "I am here"',
-          'The app notes the time and the place for you.'),
-      GuideStep(Icons.check_circle_outline_rounded, 'See the green tick',
-          'It shows the time you came in. You are done for the day.'),
+      GuideStep(Icons.how_to_reg_outlined, 'Check your attendance',
+          'HR marks it each day. It is the first card on Home.'),
+      GuideStep(Icons.touch_app_outlined, 'Tap "Apply leave"',
+          'Choose the kind of leave, the first day and how many days.'),
+      GuideStep(Icons.mark_email_read_outlined, 'Wait for a yes',
+          'Your manager decides first, then HR. The card shows where it is.'),
     ],
   ),
   Guide(
     id: 'book', title: 'Book a visit',
-    icon: Icons.event_available_outlined, place: GuidePlace.sales,
+    icon: Icons.event_available_outlined, place: AppPage.sales,
+    roles: {AppRole.salesManager},
     words: 'schedule meeting customer site plan lead',
     steps: [
       GuideStep(Icons.trending_up_rounded, 'Open Sales',
@@ -67,7 +74,8 @@ const guides = <Guide>[
   ),
   Guide(
     id: 'log', title: 'Log a visit so it counts',
-    icon: Icons.photo_camera_outlined, place: GuidePlace.home,
+    icon: Icons.photo_camera_outlined, place: AppPage.home,
+    roles: {AppRole.salesManager},
     words: 'photo proof report site place location sent back',
     steps: [
       GuideStep(Icons.place_outlined, 'Do it at the site',
@@ -75,17 +83,20 @@ const guides = <Guide>[
       GuideStep(Icons.photo_camera_outlined, 'Take one clear photo',
           'Show the site or the machine. A dark or blurred photo is sent back.'),
       GuideStep(Icons.edit_note_rounded, 'Say how it went',
-          'Tap one answer. Add a line if there is more to say.'),
+          'Tap one answer. Then who you met, and how interested they are.'),
       GuideStep(Icons.verified_outlined, 'Your GM checks it',
           'Then HR approves it, and the visit counts for your month.'),
     ],
   ),
   Guide(
-    id: 'quote', title: 'Share a quotation',
-    icon: Icons.request_quote_outlined, place: GuidePlace.sales,
+    id: 'quote', title: 'Get and share a quotation',
+    icon: Icons.request_quote_outlined, place: AppPage.sales,
+    roles: {AppRole.salesManager},
     words: 'price pdf whatsapp send customer rate',
     steps: [
-      GuideStep(Icons.notifications_none_rounded, 'Wait for "Quotation ready"',
+      GuideStep(Icons.request_quote_outlined, 'Ask for it',
+          'After a visit, tap Ask. Your Sales Coordinator prepares it.'),
+      GuideStep(Icons.notifications_none_rounded, 'Wait for "ready to share"',
           'It shows on Home under "Needs you".'),
       GuideStep(Icons.visibility_outlined, 'Check the machine and price',
           'Open the customer and read it once before you send it.'),
@@ -95,7 +106,7 @@ const guides = <Guide>[
   ),
   Guide(
     id: 'task', title: 'Finish a task',
-    icon: Icons.task_alt_rounded, place: GuidePlace.tasks,
+    icon: Icons.task_alt_rounded, place: AppPage.tasks,
     words: 'complete done work todo late',
     steps: [
       GuideStep(Icons.checklist_rounded, 'Open Tasks',
@@ -105,4 +116,58 @@ const guides = <Guide>[
           'Tapped by mistake? Tap Undo.'),
     ],
   ),
+  Guide(
+    id: 'prepare', title: 'Prepare a quotation',
+    icon: Icons.description_outlined, place: AppPage.quotations,
+    roles: {AppRole.coordinator}, words: 'desk price pdf ready',
+    steps: [
+      GuideStep(Icons.inbox_outlined, 'Open Quotations',
+          'The ones asked for are under "To prepare".'),
+      GuideStep(Icons.fact_check_outlined, 'Check the details',
+          'Machine, price and place are filled in. Something missing? Ask for it.'),
+      GuideStep(Icons.check_circle_outline_rounded, 'Mark it ready',
+          'The Sales Manager is told, and shares it with the customer.'),
+    ],
+  ),
+  Guide(
+    id: 'approve', title: 'Approve or send back',
+    icon: Icons.verified_outlined, place: AppPage.approvals,
+    roles: {AppRole.gmSales, AppRole.hr, AppRole.ceo},
+    words: 'visit check leave lead papers yes no',
+    steps: [
+      GuideStep(Icons.inbox_outlined, 'Open Approvals',
+          'Everything waiting for you is in one list.'),
+      GuideStep(Icons.visibility_outlined, 'Read it once',
+          'Tap a row to see the photo and the facts.'),
+      GuideStep(Icons.thumbs_up_down_outlined, 'Decide',
+          'Say yes, or send it back. The person is told at once.'),
+    ],
+  ),
+  Guide(
+    id: 'payment', title: 'Record a payment',
+    icon: Icons.account_balance_wallet_outlined, place: AppPage.payments,
+    roles: {AppRole.finance}, words: 'money bank due overdue confirm deal',
+    steps: [
+      GuideStep(Icons.inbox_outlined, 'Open Payments',
+          'Overdue ones are at the top.'),
+      GuideStep(Icons.account_balance_outlined, 'Check the bank statement',
+          'Make sure the money is really there.'),
+      GuideStep(Icons.check_circle_outline_rounded, 'Tap "The money has arrived"',
+          'The sales team can see it straight away.'),
+    ],
+  ),
+  Guide(
+    id: 'mark', title: 'Mark attendance',
+    icon: Icons.how_to_reg_outlined, place: AppPage.attendance,
+    roles: {AppRole.hr}, words: 'present absent half day leave team',
+    steps: [
+      GuideStep(Icons.how_to_reg_outlined, 'Open Attendance',
+          'People you have not marked today are at the top.'),
+      GuideStep(Icons.touch_app_outlined, 'Tap Mark, then choose',
+          'Present, half day, on leave or absent.'),
+    ],
+  ),
 ];
+
+List<Guide> guidesFor(AppRole role) =>
+    guides.where((g) => g.roles?.contains(role) ?? true).toList();

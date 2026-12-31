@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../guides.dart';
+import '../lead_widgets.dart';
 import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -28,7 +29,7 @@ class _HelpPageState extends State<HelpPage> {
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
-    final found = guides.where((g) => g.matches(_search.text)).toList();
+    final found = guidesFor(model.role).where((g) => g.matches(_search.text)).toList();
     return Scaffold(
       appBar: AppBar(
           backgroundColor: AppColors.canvas,
@@ -122,8 +123,7 @@ class _GuidePageState extends State<GuidePage> {
   void _finish() {
     final model = SampleScope.of(context);
     model.finishGuide(widget.guide.id);
-    model.openTab(widget.guide.place.index);
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    openPage(context, widget.guide.place);
   }
 
   @override

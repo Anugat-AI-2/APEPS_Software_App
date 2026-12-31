@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../pictures.dart';
-import '../sample_data.dart';
+import '../roles.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -297,7 +297,7 @@ class _GuidePicture extends StatelessWidget {
         child: SizedBox(
           width: 280,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            row(Icons.how_to_reg_outlined, 'Mark attendance', Tone.green),
+            row(Icons.event_available_outlined, 'Book a visit', Tone.green),
             row(Icons.photo_camera_outlined, 'Log a visit', Tone.amber),
             row(Icons.request_quote_outlined, 'Share a quotation', Tone.blue),
           ]),
@@ -323,10 +323,10 @@ class _IsThisYou extends StatelessWidget {
             child: Column(children: [
               const PersonAvatar(size: 104),
               const SizedBox(height: 16),
-              const Text(SampleModel.personName,
+              Text(AppRole.salesManager.person,
                   style: AppText.pageTitle, textAlign: TextAlign.center),
               const SizedBox(height: 4),
-              const Text('${SampleModel.jobRole}\n${SampleModel.place}',
+              Text('${AppRole.salesManager.label}\n${AppRole.salesManager.place}',
                   style: AppText.body, textAlign: TextAlign.center),
               const SizedBox(height: 16),
               const StatusPill('Employee ID  HG-0000',
@@ -358,7 +358,7 @@ class _PermissionsState extends State<_Permissions> {
     (Icons.notifications_none_rounded, 'Notifications',
         'So you hear about a new task or a visit that is sent back.'),
     (Icons.place_outlined, 'Location',
-        'To show you were at the site. Used only when you mark attendance or log a visit.'),
+        'To show you were at the site. Used only when you log a visit.'),
     (Icons.photo_camera_outlined, 'Camera', 'To take the photo for a visit.'),
   ];
   final _allowed = <int>{};

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'app.dart';
 import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
+import 'roles.dart';
 import 'sample_data.dart';
 import 'screens/customer_page.dart';
 import 'screens/log_visit_page.dart';
@@ -12,11 +14,28 @@ import 'widgets.dart';
 void openCustomer(BuildContext context, Lead lead) => Navigator.of(context)
     .push(MaterialPageRoute(builder: (_) => CustomerPage(lead: lead)));
 
+/// Goes to a page: its tab if this role has one, else on top with Back.
+void openPage(BuildContext context, AppPage page) {
+  final model = SampleScope.of(context);
+  final tab = model.role.bar.indexOf(page);
+  if (tab >= 0) {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    return model.openTab(tab);
+  }
+  if (!page.ready) {
+    return showNote(context, '${page.label} comes in the next samples.');
+  }
+  Navigator.of(context).push(MaterialPageRoute(
+      builder: (context) =>
+          Scaffold(body: PageBackground(child: samplePage(context, page)))));
+}
+
 /// The one button a lead needs, worded the same everywhere it appears.
 extension LeadNeedAction on LeadNeed {
   String get label => switch (this) {
         LeadNeed.bookVisit => 'Book visit',
         LeadNeed.redoVisit => 'Do visit again',
+        LeadNeed.askQuotation => 'Ask for quotation',
         LeadNeed.shareQuotation => 'Share quotation',
         LeadNeed.logVisit => 'Log visit',
         LeadNeed.nothing => '',
@@ -25,6 +44,7 @@ extension LeadNeedAction on LeadNeed {
   String get shortLabel => switch (this) {
         LeadNeed.bookVisit => 'Book',
         LeadNeed.redoVisit => 'Redo',
+        LeadNeed.askQuotation => 'Ask',
         LeadNeed.shareQuotation => 'Share',
         LeadNeed.logVisit => 'Log',
         LeadNeed.nothing => '',
@@ -32,21 +52,18 @@ extension LeadNeedAction on LeadNeed {
   IconData get icon => switch (this) {
         LeadNeed.bookVisit => Icons.event_outlined,
         LeadNeed.redoVisit => Icons.replay_rounded,
+        LeadNeed.askQuotation => Icons.request_quote_outlined,
         LeadNeed.shareQuotation => Icons.share_outlined,
         LeadNeed.logVisit => Icons.photo_camera_outlined,
         LeadNeed.nothing => Icons.hourglass_empty_rounded,
-      };
-  Tone get tone => switch (this) {
-        LeadNeed.redoVisit => Tone.red,
-        LeadNeed.bookVisit => Tone.amber,
-        LeadNeed.shareQuotation || LeadNeed.logVisit => Tone.blue,
-        LeadNeed.nothing => Tone.grey,
       };
 
   void run(BuildContext context, Lead lead) {
     switch (this) {
       case LeadNeed.bookVisit:
         showBookVisit(context, lead);
+      case LeadNeed.askQuotation:
+        showAskQuotation(context, lead);
       case LeadNeed.shareQuotation:
         showShareQuotation(context, lead);
       case LeadNeed.logVisit || LeadNeed.redoVisit:
@@ -58,7 +75,7 @@ extension LeadNeedAction on LeadNeed {
   }
 }
 
-/// Visit, Quotation, Payment, Sold: how far this customer has come.
+/// The four selling stages: how far this customer has come.
 class StepTrack extends StatelessWidget {
   const StepTrack(this.step, {super.key});
   final LeadStep step;
@@ -121,7 +138,8 @@ class LeadRow extends StatelessWidget {
   final Lead lead;
   @override
   Widget build(BuildContext context) {
-    final need = lead.need;
+    // Others can follow a lead, but only its own person acts on it.
+    final need = SampleScope.of(context).role.visits ? lead.need : LeadNeed.nothing;
     return InkWell(
       onTap: () => openCustomer(context, lead),
       child: Padding(
@@ -300,6 +318,41 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
       ),
     );
   }
+}
+
+/// Asks the quotation desk to prepare one. Most of it is filled in already.
+Future<void> showAskQuotation(BuildContext context, Lead lead) {
+  final price = TextEditingController(text: lead.value);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheet) => SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+          20, 0, 20, 20 + MediaQuery.viewInsetsOf(sheet).bottom),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('Ask for a quotation', style: AppText.pageTitle),
+        const Text('Your Sales Coordinator prepares it. Then you share it.',
+            style: AppText.body),
+        const SizedBox(height: 12),
+        FactRow('Customer', lead.customer),
+        FactRow('Machine', lead.machine),
+        FactRow('Deliver to', lead.place),
+        const SizedBox(height: 10),
+        const Text('Price you talked about', style: AppText.title),
+        const SizedBox(height: 8),
+        TextField(
+            controller: price,
+            style: AppText.body.copyWith(color: AppColors.ink)),
+        const SizedBox(height: 18),
+        PrimaryButton('Send to the desk', icon: Icons.send_rounded, onPressed: () {
+          SampleScope.of(sheet).quotationAsked(lead, price.text.trim());
+          Navigator.of(sheet).pop();
+          showNote(context, 'Asked for a quotation for ${lead.customer}');
+        }),
+      ]),
+    ),
+  );
 }
 
 Future<void> showShareQuotation(BuildContext context, Lead lead) =>

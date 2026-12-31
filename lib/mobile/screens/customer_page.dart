@@ -16,8 +16,9 @@ class CustomerPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visits =
-        SampleScope.of(context).events.where((e) => e.lead == lead).toList();
+    final model = SampleScope.of(context);
+    final mine = model.role.visits;
+    final visits = model.events.where((e) => e.lead == lead).toList();
     void soon(String what) => showNote(context, 'In the finished app this $what.');
     return Scaffold(
       appBar: AppBar(
@@ -51,7 +52,7 @@ class CustomerPage extends StatelessWidget {
                 const SizedBox(height: 12),
                 const Text('What happens next', style: AppText.meta),
                 Text(lead.next, style: AppText.title),
-                if (lead.need != LeadNeed.nothing) ...[
+                if (mine && lead.need != LeadNeed.nothing) ...[
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
@@ -71,7 +72,7 @@ class CustomerPage extends StatelessWidget {
                   onTap: () => soon('opens WhatsApp')),
               RoundAction(Icons.directions_rounded, 'Directions',
                   onTap: () => soon('opens Google Maps')),
-              RoundAction(Icons.event_rounded, 'Book visit',
+              if (mine) RoundAction(Icons.event_rounded, 'Book visit',
                   onTap: () => showBookVisit(context, lead)),
             ]),
             if (visits.isNotEmpty) ...[

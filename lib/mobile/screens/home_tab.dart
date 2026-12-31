@@ -6,10 +6,11 @@ import '../components.dart';
 import '../dates.dart';
 import '../guides.dart';
 import '../lead_widgets.dart';
-import '../pictures.dart';
+import '../roles.dart';
 import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import '../work.dart';
 import 'help_page.dart';
 
 class HomeTourKeys {
@@ -29,7 +30,8 @@ class HomeTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
     final now = nowInIndia();
-    final needs = model.needsYou;
+    final role = model.role;
+    final needs = model.needsYou, work = model.openWork;
     final pad = MediaQuery.paddingOf(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
@@ -38,12 +40,13 @@ class HomeTab extends StatelessWidget {
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(16, pad.top + 10, 16, pad.bottom + 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const ViewAsStrip(),
             Row(children: [
-              const PersonAvatar(size: 42),
+              RoleAvatar(role, size: 42),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${greetingFor(now)}, ${SampleModel.firstName}',
+                  Text('${greetingFor(now)}, ${role.firstName}',
                       style: AppText.section),
                   Text(longDate(now), style: AppText.meta),
                 ]),
@@ -51,23 +54,40 @@ class HomeTab extends StatelessWidget {
               HelpPill(key: keys.help, onPressed: () => openHelp(context)),
             ]),
             const SizedBox(height: 14),
-            _Attendance(key: keys.attendance),
-            const SizedBox(height: 10),
-            const _Numbers(),
-            const SizedBox(height: 16),
-            const _Shortcuts(),
-            GroupTitle('Today',
-                action: 'Calendar', onAction: () => model.openTab(3)),
-            _Today(key: keys.today),
+            if (role.isMarked) ...[
+              _Attendance(key: keys.attendance),
+              const SizedBox(height: 10),
+            ],
+            StatRow(model.stats),
+            if (role.visits) ...[
+              const SizedBox(height: 16),
+              const _Shortcuts(),
+              ..._today(context, model),
+            ],
             if (needs.isNotEmpty) ...[
               GroupTitle('Needs you',
                   count: needs.length,
                   action: 'All customers',
-                  onAction: () => model.openTab(1)),
+                  onAction: () => openPage(context, AppPage.sales)),
               RowGroup(
                 key: keys.needsYou,
                 indent: 66,
                 children: [for (final l in needs) _NeedRow(l)]),
+            ],
+            // Every other role decides things first, then has its own day.
+            if (!role.visits) ...[
+              if (work.isNotEmpty) ...[
+                GroupTitle('Needs you',
+                    count: work.length,
+                    action: 'See all',
+                    onAction: () => openPage(context, work.first.page)),
+                RowGroup(
+                  key: keys.needsYou,
+                  indent: 66,
+                  children: [for (final w in model.topWork) WorkRow(w)]),
+              ],
+              ..._today(context, model),
+              for (final f in model.facts) FactGroup(f),
             ],
             if (!model.guideCardHidden) ...[
               const SizedBox(height: 14),
@@ -78,92 +98,43 @@ class HomeTab extends StatelessWidget {
       ),
     );
   }
+
+  List<Widget> _today(BuildContext context, SampleModel model) => [
+        GroupTitle('Today',
+            action: 'Calendar',
+            onAction: () => openPage(context, AppPage.calendar)),
+        _Today(key: keys.today),
+      ];
 }
 
+/// HR marks attendance, so this only shows it. The button asks for leave.
 class _Attendance extends StatelessWidget {
   const _Attendance({super.key});
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
-    final at = model.checkedInAt;
     return RowGroup(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
         child: Row(children: [
-          Icon(at == null ? Icons.wb_sunny_rounded : Icons.check_circle_rounded,
-              color: at == null ? AppColors.amber : AppColors.green, size: 26),
+          const Icon(Icons.check_circle_rounded, color: AppColors.green, size: 26),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(at == null ? 'Have you reached work?' : 'You came in at $at',
-                  style: AppText.row),
-              Text(at == null ? 'Work starts at 9:30 am' : 'Raipur office',
+              const Text('HR marked you present', style: AppText.row),
+              Text(
+                  model.leaveAsked[model.role] ??
+                      '${SampleModel.leaveLeft} leave days left',
                   style: AppText.meta),
             ]),
           ),
-          if (at == null) SmallButton('I am here', onPressed: model.checkIn),
+          const SizedBox(width: 8),
+          SmallButton('Apply leave',
+              soft: true, onPressed: () => showApplyLeave(context)),
         ]),
       ),
     ]);
   }
-}
-
-/// Three numbers side by side, each with how far along it is.
-class _Numbers extends StatelessWidget {
-  const _Numbers();
-  @override
-  Widget build(BuildContext context) {
-    final m = SampleScope.of(context);
-    final finished = m.tasks.length - m.openTasks;
-    return IntrinsicHeight(
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _tile('Visits', m.visitsCounted, m.visitsTarget, AppColors.blue,
-            m.visitsWaiting == 0 ? 'this month' : '${m.visitsWaiting} waiting',
-            () => m.openTab(1)),
-        const SizedBox(width: 10),
-        _tile('Sold', m.machinesSold, m.machinesTarget, AppColors.green,
-            'this month', () => m.openTab(1)),
-        const SizedBox(width: 10),
-        _tile('Tasks', finished, m.tasks.length, AppColors.amber,
-            m.lateTasks > 0 ? '${m.lateTasks} late' : 'done',
-            () => m.openTab(2), warn: m.lateTasks > 0),
-      ]),
-    );
-  }
-
-  Widget _tile(String name, int done, int of, Color color, String note,
-          VoidCallback onTap, {bool warn = false}) =>
-      Expanded(
-        child: RowGroup(children: [
-          InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _fit(Text(name, style: AppText.meta)),
-                _fit(Text.rich(TextSpan(
-                    text: '$done',
-                    style: AppText.pageTitle,
-                    children: [TextSpan(text: ' / $of', style: AppText.meta)]))),
-                const SizedBox(height: 5),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(9),
-                  child: LinearProgressIndicator(
-                      value: done / of,
-                      minHeight: 5,
-                      color: color,
-                      backgroundColor: AppColors.wash)),
-                const SizedBox(height: 6),
-                _fit(Text(note,
-                    style: AppText.meta.copyWith(
-                        fontSize: 12, color: warn ? AppColors.red : null))),
-              ]),
-            ),
-          ),
-        ]),
-      );
-
-  Widget _fit(Widget child) => FittedBox(fit: BoxFit.scaleDown, child: child);
 }
 
 /// The four things people do most. Each asks which customer, then does it.
@@ -178,7 +149,9 @@ class _Shortcuts extends StatelessWidget {
           _button(context, Icons.event_rounded, 'Book visit',
               (l) => showBookVisit(context, l)),
           _button(context, Icons.description_rounded, 'Quotation',
-              (l) => showShareQuotation(context, l)),
+              (l) => l.need == LeadNeed.shareQuotation
+                  ? showShareQuotation(context, l)
+                  : showAskQuotation(context, l)),
           _button(context, Icons.call_rounded, 'Call',
               (l) => showNote(context, 'In the finished app this calls ${l.contact}.')),
         ],
@@ -241,7 +214,7 @@ class _GuideRow extends StatelessWidget {
           leading: Image.asset('assets/mobile/pointing_clock.png',
               height: 44, excludeFromSemantics: true),
           title: 'New to the app?',
-          text: '${guides.length} short guides',
+          text: '${guidesFor(SampleScope.of(context).role).length} short guides',
           onTap: () => openHelp(context),
           trailing: IconButton(
             tooltip: 'Hide this',

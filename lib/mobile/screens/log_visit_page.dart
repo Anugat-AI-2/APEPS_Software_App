@@ -9,9 +9,9 @@ import '../sample_data.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-enum _Step { photo, answer, check, sent }
+enum _Step { photo, answer, details, check, sent }
 
-/// Photo, one answer, check, send. One question on the screen at a time.
+/// Photo, one answer, a few details, check, send. One question on the screen at a time.
 class LogVisitPage extends StatefulWidget {
   const LogVisitPage({super.key, required this.lead});
   final Lead lead;
@@ -31,11 +31,45 @@ class _LogVisitPageState extends State<LogVisitPage> {
   String? _photoTime;
   int? _answer;
 
+  // The website's visit report.
+  static const _interests = [
+    ('Hot', 'Ready to buy'),
+    ('Warm', 'Interested, not ready'),
+    ('Cold', 'Not now'),
+  ];
+  static const _machines = [
+    'Self-loading mixer', 'Excavator', 'Drill rig', 'Crusher plant'];
+  static const _nextVisits = [
+    ('Not planned', null), ('In 3 days', 3), ('In 1 week', 7), ('In 2 weeks', 14)];
+  late final _met = TextEditingController(text: widget.lead.contact);
+  late final _wanted = {
+    for (final m in _machines)
+      if (widget.lead.machine.toLowerCase().contains(m.toLowerCase())) m
+  };
+  int? _interest;
+  int _nextVisit = 0;
+
+  String get _nextVisitText => _nextVisits[_nextVisit].$2 == null
+      ? 'Not planned'
+      : shortDate(SampleModel.inDays(_nextVisits[_nextVisit].$2!));
+
+  List<(String, String)> get _report => [
+        ('Met', _met.text.trim()),
+        ('Place', lead.place),
+        ('Time', 'Today, $_photoTime'),
+        ('Result', _answers[_answer!].$2),
+        if (_wanted.isNotEmpty) ('Machines', _wanted.join(', ')),
+        ('Interest', _interests[_interest!].$1),
+        ('Next visit', _nextVisitText),
+        if (_note.text.trim().isNotEmpty) ('Note', _note.text.trim()),
+      ];
+
   Lead get lead => widget.lead;
 
   @override
   void dispose() {
     _note.dispose();
+    _met.dispose();
     super.dispose();
   }
 
@@ -45,7 +79,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
   }
 
   Future<void> _back() async {
-    if (_step == _Step.answer || _step == _Step.check) {
+    if (_step.index > 0 && _step != _Step.sent) {
       return setState(() => _step = _Step.values[_step.index - 1]);
     }
     if (_step == _Step.photo && _photoTime != null) {
@@ -71,7 +105,8 @@ class _LogVisitPageState extends State<LogVisitPage> {
   }
 
   void _send() {
-    SampleScope.of(context).visitLogged(lead);
+    SampleScope.of(context).visitLogged(lead,
+        wantsQuotation: _answer == 0, report: _report);
     setState(() => _step = _Step.sent);
   }
 
@@ -98,7 +133,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
                 actions: [
                   Padding(
                     padding: const EdgeInsets.only(right: 20),
-                    child: Text('Step ${_step.index + 1} of 3',
+                    child: Text('Step ${_step.index + 1} of 4',
                         style: AppText.meta)),
                 ],
                 bottom: PreferredSize(
@@ -106,7 +141,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: ProgressLine(
-                        value: (_step.index + 1) / 3, color: AppColors.amber)),
+                        value: (_step.index + 1) / 4, color: AppColors.amber)),
                 ),
               ),
         body: PageBackground(
@@ -119,6 +154,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
                   children: switch (_step) {
                     _Step.photo => _photo(),
                     _Step.answer => _howDidItGo(),
+                    _Step.details => _details(),
                     _Step.check => _checkIt(),
                     _Step.sent => _sent(),
                   }),
@@ -155,6 +191,12 @@ class _LogVisitPageState extends State<LogVisitPage> {
             PrimaryButton(_answer == null ? 'Choose one answer' : 'Next',
                 onPressed: _answer == null
                     ? null
+                    : () => setState(() => _step = _Step.details)),
+          ],
+        _Step.details => [
+            PrimaryButton(_interest == null ? 'Choose how interested' : 'Next',
+                onPressed: _interest == null
+                    ? null
                     : () => setState(() => _step = _Step.check)),
           ],
         _Step.check => [
@@ -162,6 +204,17 @@ class _LogVisitPageState extends State<LogVisitPage> {
                 icon: Icons.send_rounded, onPressed: _send),
           ],
         _Step.sent => [
+            if (lead.need == LeadNeed.askQuotation) ...[
+              PrimaryButton('Ask for the quotation',
+                  icon: Icons.request_quote_outlined,
+                  amber: true,
+                  onPressed: () {
+                    final page = Navigator.of(context);
+                    page.pop();
+                    showAskQuotation(page.context, lead);
+                  }),
+              const SizedBox(height: 8),
+            ],
             PrimaryButton('Done', onPressed: () => Navigator.of(context).pop()),
           ],
       };
@@ -270,6 +323,49 @@ class _LogVisitPageState extends State<LogVisitPage> {
               const InputDecoration(hintText: 'Example: needs delivery by March')),
       ];
 
+  List<Widget> _details() {
+    Widget title(String text) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 9),
+        child: Text(text, style: AppText.title));
+    return [
+      const Text('A few details', style: AppText.pageTitle),
+      title('How interested are they?'),
+      Row(children: [
+        for (final (i, t) in _interests.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: ChoicePill(t.$1,
+                selected: _interest == i,
+                onTap: () => setState(() => _interest = i))),
+        ],
+      ]),
+      if (_interest != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 4),
+          child: Text(_interests[_interest!].$2, style: AppText.meta)),
+      title('Who did you meet?'),
+      TextField(
+          controller: _met,
+          textCapitalization: TextCapitalization.words,
+          style: AppText.body.copyWith(color: AppColors.ink)),
+      title('Machines they want'),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final m in _machines)
+          ChoicePill(m,
+              selected: _wanted.contains(m),
+              onTap: () => setState(
+                  () => _wanted.contains(m) ? _wanted.remove(m) : _wanted.add(m))),
+      ]),
+      title('Next visit'),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (i, n) in _nextVisits.indexed)
+          ChoicePill(n.$1,
+              selected: _nextVisit == i,
+              onTap: () => setState(() => _nextVisit = i)),
+      ]),
+    ];
+  }
+
   List<Widget> _checkIt() => [
         const Text('Check and send', style: AppText.pageTitle),
         const SizedBox(height: 20),
@@ -282,11 +378,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Column(children: [
                 FactRow('Customer', lead.customer),
-                FactRow('Place', lead.place),
-                FactRow('Time', 'Today, $_photoTime'),
-                FactRow('Result', _answers[_answer!].$2),
-                if (_note.text.trim().isNotEmpty)
-                  FactRow('Note', _note.text.trim()),
+                for (final (name, value) in _report) FactRow(name, value),
               ]),
             ),
           ]),

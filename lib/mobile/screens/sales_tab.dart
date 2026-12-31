@@ -9,7 +9,8 @@ import 'help_page.dart';
 
 /// Every customer, with the ones waiting on you first.
 class SalesTab extends StatefulWidget {
-  const SalesTab({super.key});
+  const SalesTab({super.key, this.title = 'Sales'});
+  final String title;
   @override
   State<SalesTab> createState() => _SalesTabState();
 }
@@ -42,11 +43,13 @@ class _SalesTabState extends State<SalesTab> {
                 .toLowerCase()
                 .contains(query))
         .toList();
-    final waiting = found.where((l) => l.need != LeadNeed.nothing).toList();
-    final moving = found.where((l) => l.need == LeadNeed.nothing).toList();
+    // Only the person who visits has a turn; the others follow along.
+    final mine = model.role.visits;
+    final waiting = found.where((l) => mine && l.need != LeadNeed.nothing).toList();
+    final moving = found.where((l) => !waiting.contains(l)).toList();
 
     return CompactPage(
-      title: 'Sales',
+      title: widget.title,
       subtitle: '${model.leads.length} customers',
       onHelp: () => openHelp(context),
       children: [
@@ -99,7 +102,7 @@ class _SalesTabState extends State<SalesTab> {
           RowGroup(indent: 66, children: [for (final l in waiting) LeadRow(l)]),
         ],
         if (moving.isNotEmpty) ...[
-          const GroupTitle('Nothing to do now'),
+          GroupTitle(mine ? 'Nothing to do now' : 'Open leads'),
           RowGroup(indent: 66, children: [for (final l in moving) LeadRow(l)]),
         ],
       ],
@@ -112,9 +115,9 @@ class _Pipeline extends StatelessWidget {
   const _Pipeline(this.leads);
   final List<Lead> leads;
   static const _colors = {
-    LeadStep.visit: AppColors.amber,
-    LeadStep.quotation: AppColors.blue,
-    LeadStep.payment: Color(0xFF1FA06A),
+    LeadStep.intro: AppColors.amber,
+    LeadStep.price: AppColors.blue,
+    LeadStep.finance: Color(0xFF1FA06A),
   };
   @override
   Widget build(BuildContext context) {
@@ -148,7 +151,7 @@ class _Pipeline extends StatelessWidget {
                   Row(children: [
                     Icon(Icons.circle, size: 9, color: e.value),
                     const SizedBox(width: 5),
-                    Text('At ${e.key.label.toLowerCase()}', style: AppText.meta),
+                    Text(e.key.label, style: AppText.meta),
                   ]),
                   Text(_money(lakh(e.key)), style: AppText.row),
                 ]),
