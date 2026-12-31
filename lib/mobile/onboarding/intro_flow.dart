@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../compact.dart';
+import '../blobs.dart';
 import '../components.dart';
 import '../pictures.dart';
 import '../accounts.dart';
@@ -70,7 +71,7 @@ class _IntroFlowState extends State<IntroFlow> {
                       : null,
                   children: [
                     _IntroPage(
-                      picture: const _ClockPicture(),
+                      picture: const _StarPicture(),
                       title: 'Your whole day, on one screen',
                       text: 'Open the app and see what needs you first: '
                           'tasks, meetings and people waiting for you.',
@@ -216,25 +217,12 @@ class _IntroPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _StepLayout(
         body: [
-          Container(
+          SizedBox(
             height: 380,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(36),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFFFE9BF), Color(0xFFF9BE55)])),
-            child: ExcludeSemantics(
-              child: Stack(alignment: Alignment.center, children: [
-                Positioned(
-                  right: -70,
-                  top: -60,
-                  child: AnugatStar(
-                      size: 280, color: Colors.white.withValues(alpha: .38))),
-                picture,
-              ]),
-            ),
+            child: BlobCard(
+              tone: 1,
+              padding: EdgeInsets.zero,
+              child: ExcludeSemantics(child: Center(child: picture))),
           ),
           const SizedBox(height: 28),
           Text(title, style: AppText.display),
@@ -265,11 +253,21 @@ class _Halo extends StatelessWidget {
       );
 }
 
-class _ClockPicture extends StatelessWidget {
-  const _ClockPicture();
+/// The star of the app, with two small ones beside it.
+class _StarPicture extends StatelessWidget {
+  const _StarPicture();
   @override
   Widget build(BuildContext context) => _Halo(
-        child: Image.asset('assets/mobile/pointing_clock.png', height: 300));
+        child: SizedBox.square(
+          dimension: 260,
+          child: Stack(children: [
+            const Center(child: AnugatStar(size: 210, color: AppColors.ink)),
+            const Positioned(right: 18, top: 22,
+                child: AnugatStar(size: 58, color: Colors.white)),
+            Positioned(left: 24, bottom: 34,
+                child: AnugatStar(size: 38, color: Hue.of(context).main)),
+          ]),
+        ));
 }
 
 /// A small copy of the real visit card, so the picture teaches the screen.
