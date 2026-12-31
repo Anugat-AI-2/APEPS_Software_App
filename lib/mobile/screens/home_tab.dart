@@ -264,8 +264,10 @@ class _GuideRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => RowGroup(children: [
         CompactRow(
-          leading: Image.asset('assets/mobile/pointing_clock.png',
-              height: 44, excludeFromSemantics: true),
+          leading: const CircleAvatar(
+              radius: 20,
+              backgroundColor: AppColors.amber,
+              child: AnugatStar(size: 24, color: AppColors.navy)),
           title: 'New to the app?',
           text: '${guidesFor(SampleScope.of(context).role).length} short guides',
           onTap: () => openHelp(context),

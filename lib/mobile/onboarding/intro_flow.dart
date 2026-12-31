@@ -70,7 +70,7 @@ class _IntroFlowState extends State<IntroFlow> {
                       : null,
                   children: [
                     _IntroPage(
-                      picture: const _ClockPicture(),
+                      picture: const _StarPicture(),
                       title: 'Your whole day, on one screen',
                       text: 'Open the app and see what needs you first: '
                           'tasks, meetings and people waiting for you.',
@@ -265,11 +265,19 @@ class _Halo extends StatelessWidget {
       );
 }
 
-class _ClockPicture extends StatelessWidget {
-  const _ClockPicture();
+/// The star of the app, with two small ones beside it.
+class _StarPicture extends StatelessWidget {
+  const _StarPicture();
   @override
-  Widget build(BuildContext context) => _Halo(
-        child: Image.asset('assets/mobile/pointing_clock.png', height: 300));
+  Widget build(BuildContext context) => const _Halo(
+        child: SizedBox.square(
+          dimension: 260,
+          child: Stack(children: [
+            Center(child: AnugatStar(size: 210, color: AppColors.navy)),
+            Positioned(right: 18, top: 22, child: AnugatStar(size: 58, color: Colors.white)),
+            Positioned(left: 24, bottom: 34, child: AnugatStar(size: 38, color: AppColors.blue)),
+          ]),
+        ));
 }
 
 /// A small copy of the real visit card, so the picture teaches the screen.
