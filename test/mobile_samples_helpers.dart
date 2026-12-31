@@ -11,8 +11,8 @@ const phones = [
 
 /// Without the real font every letter is a wide square and nothing fits.
 Future<void> loadFont() async {
-  final font = FontLoader('Figtree')
-    ..addFont(rootBundle.load('assets/fonts/Figtree.ttf'));
+  final font = FontLoader('Inter')
+    ..addFont(rootBundle.load('assets/fonts/Inter.ttf'));
   await font.load();
 }
 

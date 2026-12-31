@@ -236,7 +236,7 @@ class _CorrectSheetState extends State<_CorrectSheet> {
           color: _kind == code ? Colors.white : AppColors.ink)),
       selected: _kind == code,
       showCheckmark: false,
-      selectedColor: AppColors.navy,
+      selectedColor: AppColors.black,
       backgroundColor: Colors.white,
       onSelected: (_) => setState(() => _kind = code));
 }

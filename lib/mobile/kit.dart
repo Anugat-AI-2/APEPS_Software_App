@@ -168,7 +168,7 @@ class Nothing extends StatelessWidget {
 /// A row that leads somewhere.
 class LinkRow extends StatelessWidget {
   const LinkRow(this.icon, this.title, this.text,
-      {super.key, required this.onTap, this.tone = Tone.blue, this.leading});
+      {super.key, required this.onTap, this.tone = Tone.grey, this.leading});
   final IconData icon;
   final String title, text;
   final Tone tone;
@@ -201,6 +201,38 @@ class FactCard extends StatelessWidget {
               ]),
             ),
       ]);
+}
+
+/// Facts two to a line, each with its name in small capitals above it.
+class FactGrid extends StatelessWidget {
+  const FactGrid(this.facts, {super.key});
+  final List<(String, String)> facts;
+  @override
+  Widget build(BuildContext context) {
+    final shown = facts.where((f) => f.$2.isNotEmpty).toList();
+    Widget cell((String, String) f) => Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 9, 10, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Overline(f.$1),
+              const SizedBox(height: 2),
+              Text(f.$2, style: AppText.row),
+            ]),
+          ),
+        );
+    return RowGroup(indent: 0, children: [
+      for (var i = 0; i < shown.length; i += 2)
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            cell(shown[i]),
+            if (i + 1 < shown.length) ...[
+              const VerticalDivider(width: 1, thickness: 1, color: AppColors.wash),
+              cell(shown[i + 1]),
+            ],
+          ]),
+        ),
+    ]);
+  }
 }
 
 /// "14 of 20" with a bar under it.
@@ -460,7 +492,7 @@ class MonthCalendar extends StatelessWidget {
               decoration: BoxDecoration(
                 color: mark?.$1.bg,
                 borderRadius: BorderRadius.circular(12),
-                border: today ? Border.all(color: AppColors.navy, width: 2) : null),
+                border: today ? Border.all(color: AppColors.black, width: 2) : null),
               child: Text('$day',
                   textScaler: TextScaler.noScaling,
                   style: AppText.row.copyWith(color: mark?.$1.fg ?? AppColors.inkMuted))),

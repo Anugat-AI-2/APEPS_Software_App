@@ -28,25 +28,26 @@ class TasksTab extends StatelessWidget {
       footer: PrimaryButton('New task',
           icon: Icons.add_rounded, onPressed: () => open(context, const AddTaskPage())),
       children: [
-        AppCard(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        Container(
+          decoration: heroCard(),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(
                 left == 0
                     ? 'You have finished everything'
                     : '${done.length} of ${model.tasks.length} done',
-                style: AppText.row),
+                style: AppText.pageTitle.copyWith(color: Colors.white)),
             const SizedBox(height: 8),
             ProgressLine(
                 value: share(done.length, model.tasks.length),
-                color: AppColors.green,
-                track: AppColors.wash),
+                color: Colors.white,
+                track: Colors.white24),
             const SizedBox(height: 7),
             Text(
                 left == 0
                     ? 'New tasks will show up here.'
                     : 'Tap a circle when the work is done.',
-                style: AppText.meta),
+                style: AppText.meta.copyWith(color: Colors.white70)),
           ]),
         ),
         for (final g in TaskGroup.values)

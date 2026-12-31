@@ -170,7 +170,7 @@ class _GuidePageState extends State<GuidePage> {
                             decoration: const BoxDecoration(
                                 color: AppColors.amberSoft,
                                 shape: BoxShape.circle),
-                            child: Icon(s.icon, size: 76, color: AppColors.navy)),
+                            child: Icon(s.icon, size: 76, color: AppColors.black)),
                           const SizedBox(height: 32),
                           Text('Step ${i + 1} of ${steps.length}',
                               style: AppText.meta),

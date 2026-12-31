@@ -71,9 +71,9 @@ class Segments extends StatelessWidget {
   final ValueChanged<int> onTap;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-            color: const Color(0xFFE9ECF0), borderRadius: BorderRadius.circular(16)),
+            color: AppColors.wash, borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
           for (final (i, (name, count)) in items.indexed)
             Expanded(
@@ -81,23 +81,23 @@ class Segments extends StatelessWidget {
                 button: true,
                 selected: i == index,
                 child: Material(
-                  color: i == index ? Colors.white : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
+                  color: i == index ? AppColors.black : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => onTap(i),
                     child: SizedBox(
-                      height: 44,
+                      height: 38,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(count == 0 ? name : '$name  $count',
                               style: AppText.meta.copyWith(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                  fontWeight: i == index ? FontWeight.w800 : FontWeight.w600,
                                   color: i == index
-                                      ? AppColors.ink
+                                      ? Colors.white
                                       : AppColors.inkMuted))),
                       ),
                     ),

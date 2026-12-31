@@ -112,7 +112,7 @@ void main() {
       await t.pumpAndSettle();
       await tap(t, find.text('Agree final price').hitTestable());
       await tap(t, find.text('Yes, this is the final price'));
-      await tap(t, find.text('Hand to Finance').hitTestable());
+      await tap(t, find.text('Hand to Finance').last);
       await tap(t, find.text('A bank pays for it'));
       await tap(t, find.widgetWithText(PrimaryButton, 'Hand to Finance'));
       await tap(t, find.textContaining("Add bank's order").hitTestable());

@@ -325,7 +325,7 @@ class CountStep extends StatelessWidget {
         IconButton(
             tooltip: 'Add $name',
             onPressed: () => onChanged(count + 1),
-            icon: const Icon(Icons.add_circle_rounded, color: AppColors.navy)),
+            icon: const Icon(Icons.add_circle_rounded, color: AppColors.black)),
       ]);
 }
 

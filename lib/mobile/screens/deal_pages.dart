@@ -86,7 +86,7 @@ class _HandOverPageState extends State<HandOverPage> {
         onTap: () => setState(() => _bank = bank),
         trailing: Icon(
             _bank == bank ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-            color: _bank == bank ? AppColors.navy : AppColors.inkMuted));
+            color: _bank == bank ? AppColors.black : AppColors.inkMuted));
     return JobPage(
       title: 'Hand to Finance',
       actions: [

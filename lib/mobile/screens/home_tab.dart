@@ -31,13 +31,13 @@ class _Bell extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
         tooltip: count == 0 ? 'Notifications' : 'Notifications, $count new',
         style: IconButton.styleFrom(
-            backgroundColor: Colors.white, minimumSize: const Size(48, 48)),
+            minimumSize: const Size(44, 44)),
         onPressed: () => openPage(context, AppPage.notifications),
         icon: Badge(
             isLabelVisible: count > 0,
             label: Text(count > 99 ? '99+' : '$count'),
             backgroundColor: AppColors.red,
-            child: const Icon(Icons.notifications_none_rounded, color: AppColors.navy)),
+            child: const Icon(Icons.notifications_none_rounded, color: AppColors.black)),
       );
 }
 
@@ -63,27 +63,30 @@ class HomeTab extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const ViewAsStrip(),
             Row(children: [
-              RoleAvatar(role, size: 42),
-              const SizedBox(width: 11),
+              RoleAvatar(role, size: 36),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${greetingFor(now)}, ${model.person.split(' ').first}',
-                      style: AppText.section),
+                  Text(role.label, style: AppText.row),
                   Text(longDate(now), style: AppText.meta),
                 ]),
               ),
               _Bell(model.unread),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               HelpPill(key: keys.help, onPressed: () => openHelp(context)),
             ]),
-            const SizedBox(height: 14),
-            if (role.isMarked) ...[
-              _Attendance(key: keys.attendance),
-              const SizedBox(height: 10),
-            ],
+            const SizedBox(height: 12),
+            Text('${greetingFor(now)}, ${model.person.split(' ').first}',
+                style: AppText.pageTitle.copyWith(fontSize: 25)),
+            Text(_say(model), style: AppText.meta.copyWith(fontSize: 13)),
+            const SizedBox(height: 12),
             if (role == AppRole.admin) const AdminHome() else StatRow(model.stats),
+            if (role.isMarked) ...[
+              const SizedBox(height: 10),
+              _Attendance(key: keys.attendance),
+            ],
             if (role.visits) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               const _Shortcuts(),
               ..._today(context, model),
             ],
@@ -122,6 +125,21 @@ class HomeTab extends StatelessWidget {
     );
   }
 
+  /// The day in one line, under the greeting.
+  static String _say(SampleModel model) {
+    final asks = model.role.visits ? model.needsYou.length : model.openWork.length;
+    final tasks = model.openTasks;
+    final parts = [
+      if (asks > 0) model.role.visits
+          ? '$asks ${asks == 1 ? 'customer' : 'customers'}'
+          : '$asks ${asks == 1 ? 'decision' : 'decisions'}',
+      if (tasks > 0) '$tasks ${tasks == 1 ? 'task' : 'tasks'}',
+    ];
+    return parts.isEmpty
+        ? 'You are up to date'
+        : '${parts.join(' and ')} ${asks + tasks == 1 ? 'needs' : 'need'} you today';
+  }
+
   List<Widget> _today(BuildContext context, SampleModel model) => [
         GroupTitle('Today',
             action: 'Calendar',
@@ -142,7 +160,7 @@ class _Attendance extends StatelessWidget {
     final present = mark == DayMark.present, left = model.leaveLeft;
     return RowGroup(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
+        padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
         child: Row(children: [
           Icon(
               mark == null
@@ -150,8 +168,8 @@ class _Attendance extends StatelessWidget {
                   : present
                   ? Icons.check_circle_rounded
                   : Icons.beach_access_outlined,
-              color: present ? AppColors.green : AppColors.blue, size: 26),
-          const SizedBox(width: 12),
+              color: present ? AppColors.green : AppColors.blue, size: 22),
+          const SizedBox(width: 11),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
@@ -249,7 +267,7 @@ class _NeedRow extends StatelessWidget {
   final Lead lead;
   @override
   Widget build(BuildContext context) => CompactRow(
-        leading: Monogram(lead.customer, size: 40),
+        leading: Monogram(lead.customer, size: 36),
         title: lead.customer,
         text: lead.next,
         textColor: lead.need == LeadNeed.redoVisit ? AppColors.red : null,

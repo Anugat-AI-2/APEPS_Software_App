@@ -206,7 +206,7 @@ class _DayButton extends StatelessWidget {
         excludeSemantics: true,
         onTap: onTap,
         child: Material(
-          color: selected ? AppColors.navy : Colors.transparent,
+          color: selected ? AppColors.black : Colors.transparent,
           borderRadius: BorderRadius.circular(15),
           clipBehavior: Clip.antiAlias,
           child: InkWell(

@@ -157,7 +157,7 @@ class _TopRow extends StatelessWidget {
                           color: i == page
                               ? AppColors.amber
                               : i < page
-                                  ? AppColors.navy
+                                  ? AppColors.black
                                   : const Color(0xFFCBD3DE),
                           borderRadius: BorderRadius.circular(99)),
                       ),
@@ -313,7 +313,7 @@ class _GuidePicture extends StatelessWidget {
               IconTile(icon, tone: tone, size: 40),
               const SizedBox(width: 12),
               Expanded(child: Text(text, style: AppText.title)),
-              const Icon(Icons.play_circle_fill_rounded, color: AppColors.navy),
+              const Icon(Icons.play_circle_fill_rounded, color: AppColors.black),
             ]),
           ),
         );
@@ -348,7 +348,7 @@ class _WorkPicture extends StatelessWidget {
               Container(
                   padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
                   decoration: BoxDecoration(
-                      color: AppColors.navy, borderRadius: BorderRadius.circular(12)),
+                      color: AppColors.black, borderRadius: BorderRadius.circular(12)),
                   child: Text(button, style: AppText.button.copyWith(color: Colors.white))),
             ]),
           ),

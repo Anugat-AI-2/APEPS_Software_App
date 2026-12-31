@@ -156,8 +156,8 @@ class _AttendanceTabState extends State<AttendanceTab> {
                     const SizedBox(height: 10),
                     FilledButton.icon(
                         style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.amber,
-                            foregroundColor: AppColors.ink),
+                            backgroundColor: AppColors.black,
+                            foregroundColor: Colors.white),
                         onPressed: () => setState(() {
                               for (final s in left) {
                                 _new[s.key] = DayMark.present;

@@ -40,36 +40,36 @@ class CustomerPage extends StatelessWidget {
           children: [
             Row(children: [
               const SizedBox(width: 4),
-              Monogram(lead.customer, size: 54),
-              const SizedBox(width: 14),
+              Monogram(lead.customer, size: 46),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(lead.customer, style: AppText.pageTitle),
-                  Text('${lead.machine}, ${lead.value}', style: AppText.body),
+                  Text('${lead.machine} · ${lead.value}', style: AppText.meta.copyWith(fontSize: 13)),
                 ]),
               ),
             ]),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             AppCard(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 StepTrack(lead.step),
                 const SizedBox(height: 12),
-                const Text('What happens next', style: AppText.meta),
+                const Overline('What happens next'),
                 Text(lead.next, style: AppText.title),
                 if (mine && lead.need != LeadNeed.nothing) ...[
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.amber,
-                        foregroundColor: AppColors.ink),
+                        backgroundColor: AppColors.black,
+                        foregroundColor: Colors.white),
                     onPressed: () => lead.need.run(context, lead),
                     icon: Icon(lead.need.icon, size: 20),
                     label: Text(lead.need.label)),
                 ],
               ]),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               RoundAction(Icons.call_rounded, 'Call',
                   onTap: () => callPerson(context, lead.contact, lead.phone)),
@@ -99,16 +99,11 @@ class CustomerPage extends StatelessWidget {
               ]),
             ],
             const GroupTitle('Details'),
-            RowGroup(children: [
-              for (final (name, value) in [
-                ('Speak to', lead.contact),
-                ('Place', lead.place),
-                ('Machine', lead.machine),
-                ('Value', lead.value),
-              ])
-                Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
-                    child: FactRow(name, value)),
+            FactGrid([
+              ('Speak to', lead.contact),
+              ('Place', lead.place),
+              ('Machine', lead.machine),
+              ('Value', lead.value),
             ]),
             const GroupTitle('More'),
             RowGroup(indent: 66, children: [

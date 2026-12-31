@@ -42,7 +42,7 @@ class _SitePainter extends CustomPainter {
     // A small mixer truck.
     final u = s.height / 128, x = s.width * .42, y = s.height * .82;
     final body = Paint()..color = AppColors.amber;
-    final dark = Paint()..color = AppColors.navy;
+    final dark = Paint()..color = AppColors.black;
     RRect box(double l, double t, double w, double h, double r) =>
         RRect.fromRectAndRadius(Rect.fromLTWH(x + l * u, y + t * u, w * u, h * u),
             Radius.circular(r * u));

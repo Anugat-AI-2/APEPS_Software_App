@@ -261,10 +261,10 @@ class _AssistantPageState extends State<AssistantPage> {
                     tooltip: 'Speak',
                     onPressed: _hearing ? null : _speak,
                     icon: Icon(_hearing ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
-                        color: AppColors.navy)),
+                        color: AppColors.black)),
                 IconButton.filled(
                     tooltip: 'Send',
-                    style: IconButton.styleFrom(backgroundColor: AppColors.navy),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.black),
                     onPressed: _thinking ? null : () => _ask(_text.text),
                     icon: const Icon(Icons.arrow_upward_rounded)),
               ]),
@@ -288,7 +288,7 @@ class _Bubble extends StatelessWidget {
           margin: EdgeInsets.only(bottom: 10, left: said.mine ? 48 : 0, right: said.mine ? 0 : 28),
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
           decoration: BoxDecoration(
-              color: said.mine ? AppColors.navy : Colors.white,
+              color: said.mine ? AppColors.black : Colors.white,
               borderRadius: BorderRadius.circular(18)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SelectableText(said.text.replaceAll('**', ''),

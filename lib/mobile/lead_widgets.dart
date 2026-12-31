@@ -113,7 +113,7 @@ class StepTrack extends StatelessWidget {
             color: !show
                 ? Colors.transparent
                 : filled
-                    ? AppColors.navy
+                    ? AppColors.black
                     : AppColors.line));
     return Column(children: [
       Row(children: [
@@ -124,7 +124,7 @@ class StepTrack extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: done
-                ? AppColors.navy
+                ? AppColors.black
                 : now
                     ? AppColors.amber
                     : Colors.white,
@@ -160,34 +160,32 @@ class LeadRow extends StatelessWidget {
     return InkWell(
       onTap: () => openCustomer(context, lead),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 11, 12, 9),
+        padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Monogram(lead.customer, size: 40),
-          const SizedBox(width: 12),
+          Monogram(lead.customer, size: 36),
+          const SizedBox(width: 11),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: Text(lead.customer, style: AppText.row)),
                 const SizedBox(width: 8),
-                Text(lead.value, style: AppText.row),
+                Text(lead.value, style: AppText.row.copyWith(fontWeight: FontWeight.w800)),
               ]),
-              Text('${lead.machine}, ${lead.place.split(',').first}',
+              Text(
+                  [lead.machine, lead.place.split(',').first, lead.contact]
+                      .where((x) => x.isNotEmpty).join(' · '),
                   style: AppText.meta),
+              if (need == LeadNeed.nothing) const SizedBox(height: 4),
               Row(children: [
+                _MiniSteps(lead.step),
+                const SizedBox(width: 4),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 6),
-                      _MiniSteps(lead.step),
-                      const SizedBox(height: 5),
-                      Text(lead.next,
-                          style: AppText.meta.copyWith(
-                              color: need == LeadNeed.redoVisit
-                                  ? AppColors.red
-                                  : AppColors.ink)),
-                    ]),
-                ),
+                  child: Text(lead.next,
+                      style: AppText.meta.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: need == LeadNeed.redoVisit
+                              ? AppColors.red
+                              : AppColors.ink))),
                 if (need != LeadNeed.nothing) ...[
                   const SizedBox(width: 10),
                   SmallButton(need.shortLabel,
@@ -209,15 +207,15 @@ class _MiniSteps extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
         label: 'Step ${step.index + 1} of ${LeadStep.values.length}: ${step.label}',
-        child: Row(children: [
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (final s in LeadStep.values)
             Container(
-              width: 24,
-              height: 5,
-              margin: const EdgeInsets.only(right: 4),
+              width: 10,
+              height: 4,
+              margin: const EdgeInsets.only(right: 3),
               decoration: BoxDecoration(
                 color: s.index < step.index
-                    ? AppColors.navy
+                    ? AppColors.black
                     : s == step
                         ? AppColors.amber
                         : AppColors.line,
@@ -238,24 +236,25 @@ class ChoicePill extends StatelessWidget {
         button: true,
         selected: selected,
         child: Material(
-          color: selected ? AppColors.navy : Colors.white,
+          color: selected ? AppColors.black : Colors.white,
           shape: StadiumBorder(
               side: BorderSide(
-                  color: selected ? AppColors.navy : AppColors.line,
-                  width: 1.5)),
+                  color: selected ? AppColors.black : AppColors.line,
+                  width: 1)),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: 34),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
                   child: Text(label,
                       style: AppText.button.copyWith(
+                          fontSize: 12.5,
                           color: selected ? Colors.white : AppColors.ink)),
                 ),
               ),
@@ -439,7 +438,7 @@ class EventRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final lead = event.lead;
     Widget mark(IconData icon, Color color) => Padding(
-        padding: const EdgeInsets.all(11), child: Icon(icon, size: 24, color: color));
+        padding: const EdgeInsets.all(5), child: Icon(icon, size: 22, color: color));
     return CompactRow(
       leading: TimeLabel(event.minutes),
       title: event.title,
