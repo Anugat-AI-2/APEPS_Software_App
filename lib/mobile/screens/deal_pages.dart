@@ -6,6 +6,7 @@ import '../dates.dart';
 import '../job_widgets.dart';
 import '../jobs.dart';
 import '../kit.dart';
+import '../lead_widgets.dart' show showBookVisit;
 import '../sample_data.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -188,7 +189,18 @@ Future<void> markLost(BuildContext context, Lead lead) async {
   showNote(pages.context, '${lead.customer} is marked as lost');
 }
 
-Future<void> cancelVisit(BuildContext context, Lead lead) async {
+/// A booked visit goes to another day, or is called off.
+Future<void> changeVisit(BuildContext context, Lead lead, DayEvent visit) async {
+  final what = await pickOne(context, 'Visit on ${shortDate(visit.day)}', const [
+    Choice(true, 'Move to another day', 'Choose a new day and time', Icons.event_repeat_rounded),
+    Choice(false, 'Cancel this visit', 'Say why. You can book again later', Icons.close_rounded),
+  ]);
+  if (what == null || !context.mounted) return;
+  await (what.value
+      ? showBookVisit(context, lead, move: visit) : cancelVisit(context, lead, visit));
+}
+
+Future<void> cancelVisit(BuildContext context, Lead lead, DayEvent visit) async {
   final why = await askReason(context,
       title: 'Why cancel this visit?',
       text: 'You can book another day after this.',
@@ -197,7 +209,7 @@ Future<void> cancelVisit(BuildContext context, Lead lead) async {
         'I am on leave', 'Booked by mistake']);
   if (why == null || !context.mounted) return;
   await send(context, done: 'Visit cancelled',
-      (s) => s.post('/sales/visits/${Uri.encodeComponent(lead.bookedVisit!)}/cancel',
+      (s) => s.post('/sales/visits/${Uri.encodeComponent(visit.visit ?? lead.bookedVisit!)}/cancel',
           {'reason': why}));
 }
 

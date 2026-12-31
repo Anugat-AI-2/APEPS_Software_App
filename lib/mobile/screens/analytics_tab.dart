@@ -4,11 +4,14 @@ import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
 import '../jobs.dart';
+import '../kit.dart';
 import '../sample_data.dart';
+import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import '../work.dart';
 import 'help_page.dart';
+import 'sales_more_pages.dart';
 
 /// The CEO's numbers, read from top to bottom. Every bar has its number
 /// beside it, so nothing depends on colour or on tapping.
@@ -60,7 +63,7 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
                     : '${(share(p.leadsAtStage[i], leads) * 100).round()}% of all leads'),
         ]),
         const GroupTitle('Won by dealership'),
-        _bars([
+        _bars(open: _dealership, [
           for (final (name, won, orders, open, value) in p.places)
             (name, '₹${won.toStringAsFixed(won < 1 ? 2 : 1)} Cr', share(won, most),
                 '$orders orders. $open open leads worth ₹$value Cr'),
@@ -85,10 +88,37 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
                   Text('${(share(won, all) * 100).round()}%', style: AppText.meta),
                 ]))),
         ]),
+        Loaded(
+            load: (s) async => await s.get('/org') as Json,
+            builder: (context, org) {
+              final all = rowsOf(org['departments']), units = rowsOf(org['units']);
+              return all.isEmpty
+                  ? const SizedBox.shrink()
+                  : Parts([
+                      const GroupTitle('Departments'),
+                      RowGroup(indent: 66, children: [
+                        for (final d in all)
+                          LinkRow(Icons.groups_outlined, '${d['name']}',
+                              units.where((u) => u['id'] == d['unitId']).firstOrNull?['name'] as String? ??
+                                  'For all dealerships',
+                              onTap: () => open(context, DepartmentPage('${d['id']}', '${d['name']}'))),
+                      ]),
+                    ]);
+            }),
         for (final f in SampleScope.of(context).facts)
           if (f.title == 'Late work') FactGroup(f),
       ],
     );
+  }
+
+  /// The whole sales page, for this dealership alone.
+  Future<void> _dealership(String name) async {
+    final org = await ask(context, '/org');
+    if (org == null || !mounted) return;
+    final unit = rowsOf(org['units']).where((u) => u['name'] == name).firstOrNull;
+    if (unit == null) return showNote(context, 'There are no more numbers for $name.');
+    await open(context, SalesNumbersPage(
+        onHelp: () => openHelp(context), unit: Choice('${unit['id']}', name)));
   }
 
   Widget _small(String value, String name) => Expanded(
@@ -99,16 +129,20 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
       );
 
   /// One measure, one colour: longer is more.
-  Widget _bars(List<(String, String, double, String?)> rows) => AppCard(
+  Widget _bars(List<(String, String, double, String?)> rows, {ValueChanged<String>? open}) => AppCard(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final (name, value, part, note) in rows)
-            Padding(
+            InkWell(
+              onTap: open == null ? null : () => open(name),
+              child: Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: Text(name, style: AppText.row)),
                   Text(value, style: AppText.row),
+                  if (open != null)
+                    const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.inkMuted),
                 ]),
                 const SizedBox(height: 5),
                 Align(
@@ -126,7 +160,7 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
                   Text(note, style: AppText.meta),
                 ],
               ]),
-            ),
+            )),
         ]),
       );
 }

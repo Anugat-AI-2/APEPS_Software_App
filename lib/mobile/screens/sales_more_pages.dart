@@ -8,6 +8,7 @@ import '../kit.dart';
 import '../roles.dart';
 import '../sample_data.dart';
 import '../store.dart';
+import '../task_words.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'task_pages.dart';
@@ -54,14 +55,18 @@ class NumberBars extends StatelessWidget {
 
 /// Sales in numbers: your own, your team's, or one dealership's.
 class SalesNumbersPage extends StatefulWidget {
-  const SalesNumbersPage({super.key, required this.onHelp});
+  const SalesNumbersPage({super.key, required this.onHelp, this.unit});
   final VoidCallback onHelp;
+
+  /// One dealership only, when it is opened from its row in Analytics.
+  final Choice<String>? unit;
   @override
   State<SalesNumbersPage> createState() => _SalesNumbersPageState();
 }
 
 class _SalesNumbersPageState extends State<SalesNumbersPage> {
-  Choice<String>? _unit, _person;
+  late Choice<String>? _unit = widget.unit;
+  Choice<String>? _person;
 
   @override
   Widget build(BuildContext context) {
@@ -69,11 +74,11 @@ class _SalesNumbersPageState extends State<SalesNumbersPage> {
     final all = role == AppRole.ceo || role == AppRole.admin;
     final own = role == AppRole.salesManager || role == AppRole.coordinator;
     return CompactPage(
-      title: 'Sales numbers',
-      subtitle: own ? 'How your own leads are doing' : 'By dealership and by person',
+      title: widget.unit?.title ?? 'Sales numbers',
+      subtitle: widget.unit != null ? 'Only this dealership' : own ? 'How your own leads are doing' : 'By dealership and by person',
       onHelp: widget.onHelp,
       children: [
-        if (all)
+        if (all && widget.unit == null)
           PickField('Dealership', _unit?.title, hint: 'All dealerships', onTap: () async {
             final org = await ask(context, '/org');
             if (org == null || !context.mounted) return;
@@ -192,6 +197,66 @@ class _SalesNumbersPageState extends State<SalesNumbersPage> {
                     _person = Choice('${p['employeeId']}', '${p['employeeName']}'))),
         ]),
       ],
+    ]);
+  }
+}
+
+/// Who works in one department, and how their work stands.
+class DepartmentPage extends StatelessWidget {
+  const DepartmentPage(this.id, this.name, {super.key});
+  final String id, name;
+
+  @override
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    return JobPage(title: name, actions: const [], children: [
+      Loaded(
+          load: (s) async => (
+                await s.get('/org') as Json,
+                model.may('tasks.read_all')
+                    ? rowsOf(await s.get('/tasks?view=all&limit=200')) : const <Json>[],
+              ),
+          builder: (context, data) {
+            final (org, all) = data;
+            final also = {
+              for (final p in rowsOf(org['positions'])) if (p['departmentId'] == id) p['personId'],
+            };
+            final people = [
+              for (final p in rowsOf(org['people']))
+                if (p['departmentId'] == id || also.contains(p['id'])) p,
+            ];
+            if (people.isEmpty) {
+              return const Nothing('Nobody works here yet',
+                  'The administrator puts people in a department', icon: Icons.groups_outlined);
+            }
+            List<Json> of(Object? who) => all.where((t) => t['assigneeId'] == who).toList();
+            final work = [for (final p in people) ...of(p['id'])];
+            int open_(List<Json> l) => l.where((t) => !taskOver(t['status'])).length;
+            int late_(List<Json> l) =>
+                l.where((t) => t['isOverdue'] == true && !taskOver(t['status'])).length;
+            return Parts([
+              FactCard([
+                ('People', '${people.length}'),
+                if (model.may('tasks.read_all')) ...[
+                  ('Tasks to do', '${open_(work)}'),
+                  ('Late', '${late_(work)}'),
+                  ('Finished', '${work.where((t) => t['status'] == 'closed').length}'),
+                ],
+              ]),
+              const GroupTitle('Who works here'),
+              RowGroup(indent: 66, children: [
+                for (final p in people)
+                  CompactRow(
+                      leading: Monogram('${p['name']}', size: 40),
+                      title: '${p['name']}',
+                      text: [
+                        roleName('${p['role']}'),
+                        if (open_(of(p['id'])) case final n when n > 0) '$n to do',
+                        if (late_(of(p['id'])) case final n when n > 0) '$n late',
+                      ].join(', ')),
+              ]),
+            ]);
+          }),
     ]);
   }
 }
@@ -476,7 +541,7 @@ class RemindersPage extends StatelessWidget {
       ]);
 
   Widget _task(BuildContext context, Json t) => LinkRow(
-      Icons.task_alt_rounded, '${t['title']}',
+      Icons.task_alt_rounded, TaskWords.read(t['title']).title,
       [
         if (t['deadlineDate'] != null) 'due ${plainDate(t['deadlineDate'])}',
         if (t['isOverdue'] != true) '${t['assigneeName']}',
@@ -497,7 +562,7 @@ class RemindersPage extends StatelessWidget {
       p = rowsOf(people).where((p) => p['id'] == tasks.first['assigneeId']).firstOrNull;
     }
     messagePerson(context, who, p?['phone'] as String?,
-        'Hello ${who.split(' ').first}, a reminder: ${tasks.map((t) => t['title']).join(', ')}.');
+        'Hello ${who.split(' ').first}, a reminder: ${tasks.map((t) => TaskWords.read(t['title']).title).join(', ')}.');
   }
 }
 

@@ -10,9 +10,11 @@ import '../jobs.dart';
 import '../../app_config.dart';
 import '../kit.dart' show Choice, leaveNames, roleName;
 import '../lead_widgets.dart' show Wishes;
+import '../pictures.dart' show PersonAvatar;
 import '../roles.dart';
 import '../sample_data.dart';
 import '../store.dart';
+import '../task_words.dart';
 import '../theme.dart';
 import 'accounts.dart';
 import 'api.dart';
@@ -210,6 +212,17 @@ class LiveModel extends SampleModel {
   void hideGuideCard() {
     super.hideGuideCard();
     memory?.setBool('apeps.noguide.$_me', true);
+  }
+
+  @override
+  int? get picture =>
+      _me.isEmpty ? null : memory?.getInt('apeps.picture.$_me') ?? PersonAvatar.first(_me);
+  @override
+  void choosePicture(int? picture) {
+    picture == null
+        ? memory?.remove('apeps.picture.$_me')
+        : memory?.setInt('apeps.picture.$_me', picture);
+    notifyListeners();
   }
 
   @override
@@ -427,6 +440,21 @@ class LiveModel extends SampleModel {
   @override
   Future<String?> bookVisit(Lead l, DateTime day, int minutes, {String about = ''}) =>
       _save(() => _plan(l as LiveLead, day, clock(minutes ~/ 60, minutes % 60), about));
+
+  /// Books the new day first. If that is refused, the old visit still stands.
+  @override
+  Future<String?> moveVisit(Lead l, DayEvent old, DateTime day, int minutes,
+          {String about = ''}) =>
+      _save(() async {
+        final time = clock(minutes ~/ 60, minutes % 60);
+        await _plan(l as LiveLead, day, time, about);
+        try {
+          await api.post('/sales/visits/${old.visit}/cancel',
+              {'reason': 'Rescheduled to ${_iso(day)} ${time.toUpperCase()}'});
+        } on ApiProblem catch (e) {
+          throw ApiProblem('The new day is booked, but the old visit is still there. ${e.text}');
+        }
+      });
 
   Future<String> _plan(LiveLead l, DateTime day, [String? time, String about = '']) async =>
       (await api.post('/sales/leads/${l.id}/visits/plan', {
@@ -925,6 +953,7 @@ class _Loader {
         phone: r['contactNo'] as String?,
         owes: status == 'payment_pursuit',
         owner: r['assignedToName'] as String?,
+        ownerId: r['assignedTo'] as String?,
         mapPlace: r['latitude'] == null
             ? '${r['location'] ?? r['town'] ?? ''}'
             : '${r['latitude']},${r['longitude']}',
@@ -945,6 +974,7 @@ class _Loader {
       to.events.add(DayEvent(_day(v['scheduled_for']), _minutes(v['scheduled_time']),
           'Visit ${lead.customer}', lead.place, lead: lead)
         ..done = v['status'] == 'done'
+        ..visit = v['id'] as String?
         ..note = textOf(v['comments'])
         ..report = v['status'] != 'done' ||
                 v['gm_verification_status'] != 'pending' ||
@@ -1204,7 +1234,7 @@ class _Loader {
   Future<void> _finishedTasks() async {
     final found = await api.get('/tasks?view=assigned_by_me&status=in_review&limit=50');
     for (final t in found['rows'] as List) {
-      to.work.add(WorkItem(AppPage.approvals, 'Finished tasks', t['title'] as String,
+      to.work.add(WorkItem(AppPage.approvals, 'Finished tasks', TaskWords.read(t['title']).title,
           'Done by ${t['assigneeName']}', 'Open', const [
         WorkChoice('Yes, it is done', 'Closed'),
         WorkChoice('Not done yet', 'Sent back'),
@@ -1425,7 +1455,8 @@ class _Loader {
               : '${late ? 'Was due ' : ''}${isToday ? late ? 'today' : 'Today' : shortDate(day)}$time',
           late ? TaskGroup.late : isToday ? TaskGroup.today : TaskGroup.later,
           minutes < 0 ? null : minutes)
-        ..done = done);
+        ..done = done
+        ..customer = TaskWords.read('', t['description']).customer);
     }
   }
 
@@ -1493,13 +1524,14 @@ class LiveLead extends Lead {
     required super.next,
     required super.phone,
     required this.owner,
+    required this.ownerId,
     required this.owes,
     required this.mapPlace,
   });
   @override
   final String id, mapPlace;
   @override
-  final String? owner;
+  final String? owner, ownerId;
   @override
   final bool owes;
   @override
@@ -1550,10 +1582,9 @@ class LiveDeal extends Deal {
 }
 
 class LiveTask extends TaskItem {
-  LiveTask(this.id, this.status, this.canClose, super.title, super.from, super.due,
-      super.group, super.minutes);
+  LiveTask(String id, this.status, this.canClose, String written, String from, String due,
+      TaskGroup group, int? minutes) : super(written, from, due, group, minutes, id);
   @override
-  final String id;
   final String status;
   final bool canClose;
 }

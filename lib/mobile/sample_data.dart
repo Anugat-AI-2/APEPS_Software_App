@@ -9,6 +9,7 @@ import 'kit.dart' show Choice;
 import 'roles.dart';
 import 'sample_store.dart';
 import 'store.dart';
+import 'task_words.dart';
 import 'theme.dart';
 
 /// Made-up data for the design samples. Nothing here is a real customer, and
@@ -68,6 +69,7 @@ class Lead {
 
   /// Who works on it. Null in the samples.
   String? get owner => null;
+  String? get ownerId => null;
   final String customer, contact, place, machine, value;
 
   /// What they asked for, in their own words.
@@ -116,16 +118,23 @@ enum TaskGroup {
 }
 
 class TaskItem {
-  TaskItem(this.title, this.from, this.due, this.group, [this.minutes]);
-  final String title, from, due;
+  TaskItem(String written, this.from, this.due, this.group, [this.minutes, String? id])
+      : id = id ?? written,
+        title = TaskWords.read(written).title,
+        priority = TaskWords.read(written).priority;
+  final String title, priority, from, due;
+
+  /// Whom it is for. Empty when nobody is named.
+  String customer = '';
   final TaskGroup group;
 
   /// Minutes after midnight, when it has a time today.
   final int? minutes;
   bool done = false;
 
-  /// What the server calls it.
-  String get id => title;
+  /// What the server calls it, and how it stands there.
+  final String id;
+  String get status => done ? 'closed' : 'assigned';
 }
 
 class WorkChoice {
@@ -262,6 +271,9 @@ class DayEvent {
   final Map<String, dynamic>? meeting;
   bool done = false;
 
+  /// What the server calls a booked visit.
+  String? visit;
+
   /// What became of a visit that was made.
   String outcome = 'Sent to your GM';
 
@@ -333,6 +345,8 @@ class SampleModel extends ChangeNotifier {
     'test.manage': {AppRole.admin},
     'tasks.assign': {AppRole.salesManager, AppRole.gmSales, AppRole.finance, AppRole.hr,
       AppRole.ceo},
+    'tasks.read_all': {AppRole.ceo},
+    'sales.read_all_leads': _bosses,
   };
 
   /// Notifications not read yet.
@@ -343,6 +357,16 @@ class SampleModel extends ChangeNotifier {
   Accounts? get accounts => _accounts;
   final _accounts = SampleAccounts();
   bool get canViewAs => true;
+
+  /// The picture of whoever uses the app. Kept on this phone only.
+  int? get picture => _pictures[role] ?? (role == AppRole.salesManager ? 4 : null);
+  final _pictures = <AppRole, int>{};
+
+  /// Null goes back to the first picture.
+  void choosePicture(int? picture) {
+    picture == null ? _pictures.remove(role) : _pictures[role] = picture;
+    notifyListeners();
+  }
 
   /// Set while a test account of the company is signed in.
   TestRoom? get testRoom => null;
@@ -728,6 +752,13 @@ class SampleModel extends ChangeNotifier {
       ..next = 'Visit booked for ${shortDate(day)} at ${event.time}';
     notifyListeners();
     return null;
+  }
+
+  /// Books the new day, and only then lets go of the old one.
+  Future<String?> moveVisit(Lead l, DayEvent old, DateTime day, int minutes,
+      {String about = ''}) async {
+    events.remove(old);
+    return bookVisit(l, day, minutes, about: about);
   }
 
   Future<String?> visitLogged(Lead l, VisitReport details,

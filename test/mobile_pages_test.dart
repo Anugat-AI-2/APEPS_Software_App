@@ -253,7 +253,8 @@ void main() {
       final lead = m.events.firstWhere((e) => e.lead != null && !e.done).lead!;
       Navigator.of(bar(t)).push(MaterialPageRoute(builder: (_) => CustomerPage(lead: lead)));
       await t.pumpAndSettle();
-      await down(t, find.widgetWithText(TextButton, 'Cancel'));
+      await down(t, find.widgetWithText(TextButton, 'Change'));
+      await tap(t, find.text('Cancel this visit'));
       await tap(t, find.text('Customer is away'));
       await tap(t, find.text('Cancel this visit'));
       expect(m.events.where((e) => e.lead == lead && !e.done), isEmpty);

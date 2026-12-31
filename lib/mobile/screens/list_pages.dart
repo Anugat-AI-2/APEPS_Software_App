@@ -10,6 +10,7 @@ import '../kit.dart';
 import '../sample_data.dart';
 import '../sheet.dart';
 import '../store.dart';
+import '../tender_words.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -46,26 +47,7 @@ class ListsPage extends StatelessWidget {
         ]),
         if (may('sales.manage_tenders') || may('customers.manage_master')) ...[
           const GroupTitle('Tender and customer lists'),
-          Loaded(
-              load: (s) async => rowsOf(await s.get('/sales/tender-imports')),
-              builder: (context, all) => all.isEmpty
-                  ? const Nothing('No lists yet', 'A list you upload stays here until it is finished',
-                      icon: Icons.upload_file_rounded)
-                  : RowGroup(indent: 66, children: [
-                      for (final l in all)
-                        LinkRow(
-                            Icons.description_outlined,
-                            '${l['original_filename']}',
-                            [
-                              l['status'] == 'committed'
-                                  ? 'finished'
-                                  : '${numOf(l['remaining_rows'] ?? l['total_rows'])} lines to check',
-                              momentText(l['created_at']),
-                            ].join(', '),
-                            tone: l['status'] == 'committed' ? Tone.green : Tone.amber,
-                            onTap: () => open(context,
-                                CheckListPage('${l['id']}', customers: l['target'] == 'customer'))),
-                    ])),
+          const _Uploads(),
         ],
       ],
     );
@@ -95,8 +77,50 @@ class ListsPage extends StatelessWidget {
   }
 }
 
+class _Uploads extends StatefulWidget {
+  const _Uploads();
+  @override
+  State<_Uploads> createState() => _UploadsState();
+}
+
+class _UploadsState extends State<_Uploads> {
+  final _picked = <String, String>{};
+  static final _by = [
+    Sieve<Json>('Kind', (l) => [l['target'] == 'customer' ? 'Customer lists' : 'Tender lists']),
+    Sieve<Json>('Status', (l) => [l['status'] == 'committed' ? 'Finished' : 'To check']),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Loaded(
+      load: (s) async => rowsOf(await s.get('/sales/tender-imports')),
+      builder: (context, all) => all.isEmpty
+          ? const Nothing('No lists yet', 'A list you upload stays here until it is finished',
+              icon: Icons.upload_file_rounded)
+          : Parts([
+              Sieves(all, _by, picked: _picked, onChanged: () => setState(() {})),
+              const SizedBox(height: 10),
+              RowGroup(indent: 66, children: [
+                for (final l in all)
+                  if (Sieves.lets(l, _by, _picked))
+                    LinkRow(
+                        Icons.description_outlined,
+                        '${l['original_filename']}',
+                        [
+                          l['target'] == 'customer' ? 'Customers' : 'Tenders',
+                          l['status'] == 'committed'
+                              ? 'finished'
+                              : '${numOf(l['remaining_rows'] ?? l['total_rows'])} lines to check',
+                          momentText(l['created_at']),
+                        ].join(', '),
+                        tone: l['status'] == 'committed' ? Tone.green : Tone.amber,
+                        onTap: () => open(context,
+                            CheckListPage('${l['id']}', customers: l['target'] == 'customer'))),
+              ]),
+            ]));
+}
+
 /// The lines of an uploaded tender or customer list. Wrong ones are corrected
-/// here, then all good ones are saved together.
+/// here, then the ticked ones are saved together.
 class CheckListPage extends StatefulWidget {
   const CheckListPage(this.id, {super.key, required this.customers});
   final String id;
@@ -106,39 +130,99 @@ class CheckListPage extends StatefulWidget {
 }
 
 class _CheckListPageState extends State<CheckListPage> {
-  int _part = 0;
+  int _part = 0, _most = 60;
+  String _find = '';
+  final _picked = <String, String>{};
+
+  /// Good lines are ticked from the start. These were taken out by hand.
+  final _out = <String>{};
   static const _bad = {'flagged'}, _good = {'pending', 'valid', 'fixed'};
 
-  Future<void> _save(int ready) async {
+  Future<void> _save(List<Json> chosen, int others) async {
+    final away = widget.customers ? 0 : chosen.where((r) => outsideArea(_now(r))).length;
+    if (away > 0 &&
+        !await sure(context, '$away outside Jharkhand',
+            'We may sell in Jharkhand only. You can untick these lines, or save them anyway.',
+            'Save them anyway')) {
+      return;
+    }
+    if (!mounted) return;
+    var throwAway = false;
+    if (others > 0) {
+      final what = await pickOne(context, 'And the other $others ${others == 1 ? 'line' : 'lines'}?', const [
+        Choice(false, 'Keep them for later', 'They stay in this list', Icons.inventory_2_outlined),
+        Choice(true, 'Throw them away', 'Only the ticked lines are kept', Icons.delete_outline_rounded),
+      ]);
+      if (what == null || !mounted) return;
+      throwAway = what.value;
+    }
     Json? said;
     final ok = await send(context, (s) async {
       said = await s.post(
           widget.customers
               ? '/sales/customer-imports/${widget.id}/commit'
               : '/sales/tender-imports/${widget.id}/commit',
-          const {}) as Json?;
+          {'selectedRowIds': [for (final r in chosen) '${r['id']}'], 'discardRemaining': throwAway}) as Json?;
     });
     if (!ok || !mounted) return;
     final twice = numOf(said?['duplicatesSkipped']);
-    showNote(context, '${said?['committed'] ?? ready} saved'
+    showNote(context, '${said?['committed'] ?? chosen.length} saved'
         '${twice > 0 ? ', $twice were here already' : ''}');
   }
+
+  Future<void> _emails(List<(Json, Json)> fixes) => send(context,
+      done: '${fixes.length} ${fixes.length == 1 ? 'line is' : 'lines are'} right now', (s) async {
+        for (final (row, right) in fixes) {
+          await s.patch('/sales/tender-imports/rows/${row['id']}', {'corrected': right});
+        }
+      });
 
   @override
   Widget build(BuildContext context) => Loaded(
       page: 'Check the list',
-      load: (s) async => rowsOf(await s.get('/sales/tender-imports/${widget.id}/rows')),
-      builder: (context, all) {
+      load: (s) async {
+        final rows = rowsOf(await s.get('/sales/tender-imports/${widget.id}/rows'));
+        try {
+          return (rows, knownIn(rowsOf(await s.get('/sales/customer-directory'))));
+        } on ApiProblem {
+          // Not everybody may see the customers. The lines are still worth checking.
+          return (rows, null);
+        }
+      },
+      builder: (context, data) {
+        final (all, known) = data;
+        final by = [
+          if (known != null)
+            Sieve<Json>('Customer', (r) => [known(_now(r)) ? 'Already our customer' : 'New to us']),
+          Sieve<Json>('Kind of work', (r) => [tenderWork(_now(r))]),
+          Sieve<Json>('State', (r) => [tenderState(_now(r))], order: tenderStates),
+          Sieve<Json>('Given by', (r) => [tenderOffice(_now(r))]),
+          Sieve<Json>('Value', (r) => [tenderValue(_now(r))], order: tenderValues),
+        ];
         final bad = all.where((r) => _bad.contains(r['status'])).toList();
         final good = all.where((r) => _good.contains(r['status'])).toList();
         final done = all.where((r) => r['status'] == 'committed').toList();
-        final shown = [bad, good, done][_part];
+        final part = [bad, good, done][_part];
+        final shown = [
+          for (final r in part)
+            if (_now(r).values.join(' ').toLowerCase().contains(_find) && Sieves.lets(r, by, _picked)) r,
+        ];
+        final chosen = good.where((r) => !_out.contains('${r['id']}')).toList();
+        final fixes = [
+          for (final r in bad)
+            if (emailPutRight(r, _now(r)) case final right?) (r, right),
+        ];
+        final allIn = shown.every((r) => !_out.contains('${r['id']}'));
         return JobPage(
           title: 'Check the list',
           actions: [
             if (good.isNotEmpty)
-              PrimaryButton('Save ${good.length} ${good.length == 1 ? 'line' : 'lines'}',
-                  icon: Icons.check_rounded, onPressed: () => _save(good.length)),
+              PrimaryButton(
+                  chosen.isEmpty ? 'Tick a line first'
+                      : 'Save ${chosen.length} ${chosen.length == 1 ? 'line' : 'lines'}',
+                  icon: Icons.check_rounded,
+                  onPressed: chosen.isEmpty
+                      ? null : () => _save(chosen, bad.length + good.length - chosen.length)),
             if (bad.isNotEmpty || good.isNotEmpty)
               QuietButton('Throw this list away', () async {
                 if (await sure(context, 'Throw this list away?',
@@ -151,30 +235,80 @@ class _CheckListPageState extends State<CheckListPage> {
           ],
           children: [
             Segments([('To fix', bad.length), ('Ready', good.length), ('Saved', done.length)],
-                index: _part, onTap: (i) => setState(() => _part = i)),
+                index: _part, onTap: (i) => setState(() {
+                      _part = i;
+                      _most = 60;
+                    })),
             const SizedBox(height: 10),
+            SearchField(hint: 'Find a company, place or person',
+                onChanged: (q) => setState(() => _find = q)),
+            const SizedBox(height: 8),
+            Sieves(all, by, picked: _picked, onChanged: () => setState(() {})),
+            const SizedBox(height: 8),
+            if (_part == 0 && fixes.isNotEmpty)
+              Notice(Icons.alternate_email_rounded,
+                  '${fixes.length} ${fixes.length == 1 ? 'line has' : 'lines have'} only a wrong email. '
+                  'We can move the phone or name to its own box.', tone: Tone.blue),
+            if (_part == 0 && fixes.isNotEmpty) ...[
+              QuietButton('Put the emails right', () => _emails(fixes)),
+              const SizedBox(height: 10),
+            ],
+            if (_part == 1 && shown.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                    icon: Icon(allIn ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded),
+                    label: Text(allIn ? 'Untick these ${shown.length}' : 'Tick these ${shown.length}'),
+                    onPressed: () => setState(() {
+                          final ids = shown.map((r) => '${r['id']}');
+                          allIn ? _out.addAll(ids) : _out.removeAll(ids);
+                        })),
+              ),
             if (shown.isEmpty)
-              Nothing(_part == 0 ? 'Nothing to fix' : 'No lines here',
-                  _part == 0 ? 'See Ready, then save them' : 'Look in the other lists',
-                  icon: Icons.check_rounded)
+              part.isNotEmpty
+                  ? const Nothing('No line fits', 'Search for something else, or clear the filters')
+                  : Nothing(_part == 0 ? 'Nothing to fix' : 'No lines here',
+                      _part == 0 ? 'See Ready, then save them' : 'Look in the other lists',
+                      icon: Icons.check_rounded)
             else
               RowGroup(indent: 66, children: [
-                for (final r in shown)
-                  LinkRow(
-                      _part == 0 ? Icons.error_outline_rounded : Icons.check_rounded,
-                      _name(r).isEmpty ? 'Line ${r['row_number']}: no name' : _name(r),
-                      _part == 0
-                          ? 'Line ${r['row_number']}: ${_wrong(r)}'
-                          : [textOf(_now(r)['project']), textOf(_now(r)['location'])]
-                              .where((t) => t.isNotEmpty).join(', '),
-                      tone: _part == 0 ? Tone.red : Tone.green,
-                      onTap: _part == 2
-                          ? null
-                          : () => open(context, _FixLinePage(r, customers: widget.customers))),
+                for (final r in shown.take(_most)) _line(context, r, known),
               ]),
+            if (shown.length > _most) ...[
+              const SizedBox(height: 10),
+              QuietButton('Show more', () => setState(() => _most += 60)),
+            ],
           ],
         );
       });
+
+  Widget _line(BuildContext context, Json r, bool Function(Json)? known) {
+    final id = '${r['id']}', now = _now(r), in_ = !_out.contains(id);
+    final name = _name(r).isEmpty ? 'Line ${r['row_number']}: no name' : _name(r);
+    return LinkRow(
+        _part == 0 ? Icons.error_outline_rounded : Icons.check_rounded,
+        name,
+        _part == 0
+            ? 'Line ${r['row_number']}: ${_wrong(r)}'
+            : [
+                textOf(now['project']), textOf(now['location']),
+                if (numOf(now['order_value_cr']) > 0) '₹${numOf(now['order_value_cr'])} Cr',
+                if (known != null && known(now)) 'already our customer',
+                if (!widget.customers && outsideArea(now)) 'outside Jharkhand',
+              ].where((t) => t.isNotEmpty).join(', '),
+        tone: _part == 0 ? Tone.red : Tone.green,
+        leading: _part != 1
+            ? null
+            : SizedBox(
+                width: 40,
+                child: Checkbox(
+                    value: in_,
+                    semanticLabel: 'Save $name',
+                    onChanged: (_) => setState(() => in_ ? _out.add(id) : _out.remove(id)))),
+        onTap: _part == 2
+            ? null
+            : () => open(context, _FixLinePage(r, customers: widget.customers)));
+  }
 
   String _name(Json r) => textOf(_now(r)['awardee']);
 }

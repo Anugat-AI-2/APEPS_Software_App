@@ -1,9 +1,11 @@
 // The fuller sales forms and the filters above the lists.
 import 'package:apeps/mobile/app.dart';
 import 'package:apeps/mobile/components.dart';
+import 'package:apeps/mobile/kit.dart' show open;
 import 'package:apeps/mobile/lead_widgets.dart';
 import 'package:apeps/mobile/roles.dart';
 import 'package:apeps/mobile/sample_data.dart';
+import 'package:apeps/mobile/screens/list_pages.dart';
 import 'package:apeps/mobile/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +41,111 @@ void main() {
   }
 
   for (final (name, size, scale) in phones) {
+    testWidgets('a task with a priority and a customer, then changed, on $name', (t) async {
+      final m = await start(t, AppRole.gmSales, size, scale);
+      await go(t, m, AppPage.tasks);
+      await tap(t, find.text('New task'));
+      await write(t, 'What needs doing?', 'Call the bank');
+      await tap(t, find.text('Urgent'));
+      await tap(t, find.text('Tomorrow'));
+      await write(t, 'For which customer? (optional)', 'Kelo Constructions');
+      await write(t, 'More details (optional)', 'Ask about the loan');
+      await tap(t, find.text('Save task'));
+      final made = m.tasks.last;
+      expect((made.title, made.priority, made.customer), ('Call the bank', 'Urgent', 'Kelo Constructions'));
+      await tap(t, find.text('Call the bank'));
+      expect(find.text('Ask about the loan'), findsOneWidget);
+      expect(find.textContaining('[Urgent]'), findsNothing);
+      await tap(t, find.text('Change this task'));
+      await write(t, 'What needs doing?', 'Visit the bank');
+      await tap(t, find.text('Low'));
+      await tap(t, find.text('No date'));
+      await tap(t, find.text('Save the changes'));
+      expect(find.text('Visit the bank'), findsOneWidget);
+      final now = m.tasks.last;
+      expect((now.title, now.priority, now.due), ('Visit the bank', 'Low', 'No date'));
+    });
+
+    testWidgets('work given to others, with search and filters, on $name', (t) async {
+      final m = await start(t, AppRole.gmSales, size, scale);
+      await go(t, m, AppPage.tasks);
+      expect(find.text('Everyone'), findsNothing);
+      await tap(t, find.text('I gave'));
+      expect(find.text('Collect the signed papers'), findsOneWidget);
+      await tap(t, find.text('Priority'));
+      await tap(t, find.text('Urgent').last);
+      expect(find.text('Send machine photos to Mahanadi Infra'), findsOneWidget);
+      expect(find.text('Collect the signed papers'), findsNothing);
+      await tap(t, find.text('Clear'));
+      await t.enterText(find.byType(TextField).first, 'shabari');
+      await t.pumpAndSettle();
+      expect(find.text('Send the invoice to Shabari Roads'), findsOneWidget);
+      expect(find.text('Collect the signed papers'), findsNothing);
+      await tap(t, find.text('Send the invoice to Shabari Roads'));
+      await tap(t, find.text('It will be late'));
+      await tap(t, find.text('Papers are not ready'));
+      await tap(t, find.text('When will it be ready?'));
+      await tap(t, find.text('OK'));
+      await tap(t, find.text('Save'));
+      expect(find.text('Delayed'), findsWidgets);
+      expect(find.textContaining('New date:'), findsOneWidget);
+    });
+
+    testWidgets('a booked visit moves to another day, on $name', (t) async {
+      final m = await start(t, AppRole.salesManager, size, scale);
+      final old = m.events.firstWhere((e) => e.lead != null && !e.done), lead = old.lead!;
+      openCustomer(bar(t), lead);
+      await t.pumpAndSettle();
+      await tap(t, find.widgetWithText(TextButton, 'Change'));
+      await tap(t, find.text('Move to another day'));
+      expect(find.text('Move this visit'), findsOneWidget);
+      await tap(t, find.text('Tomorrow'));
+      await tap(t, find.text('5:00 pm'));
+      await tap(t, find.textContaining('Move to '));
+      final now = m.events.where((e) => e.lead == lead && !e.done).toList();
+      expect(now.length, 1);
+      expect((now.first.day, now.first.minutes), (SampleModel.inDays(1), 17 * 60));
+    });
+
+    testWidgets('only the ticked lines of a list are saved, on $name', (t) async {
+      final m = await start(t, AppRole.coordinator, size, scale);
+      open(bar(t), const CheckListPage('x', customers: false));
+      await t.pumpAndSettle();
+      await tap(t, find.textContaining('Ready'));
+      expect(find.text('Save 2 lines'), findsOneWidget);
+      await tap(t, find.text('State'));
+      await tap(t, find.text('Bihar'));
+      expect(find.text('Dhamtari Builders'), findsNothing);
+      await tap(t, find.text('Untick these 1'));
+      await tap(t, find.text('Save 1 line'));
+      await tap(t, find.text('Keep them for later'));
+      final rows = rowsOf(await m.store.get('/sales/tender-imports/x/rows'));
+      expect([for (final r in rows) r['status']], ['committed', 'valid', 'flagged']);
+    });
+
+    testWidgets('pictures, quick choices and a dealership, on $name', (t) async {
+      final m = await start(t, AppRole.ceo, size, scale);
+      await go(t, m, AppPage.profile);
+      await tap(t, find.text('Change picture'));
+      await tap(t, find.bySemanticsLabel('Picture 12'));
+      expect(m.picture, 11);
+      await go(t, m, AppPage.notifications);
+      await tap(t, find.textContaining(RegExp('^Leave  ')));
+      expect(find.text('Leave: your manager said yes'), findsOneWidget);
+      expect(find.text('New task for you'), findsNothing);
+      await go(t, m, AppPage.customers);
+      await tap(t, find.textContaining('Repeat buyers'));
+      expect(t.takeException(), isNull);
+      await go(t, m, AppPage.analytics);
+      await tap(t, find.text('Bilaspur'));
+      expect(find.text('Only this dealership'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap(t, find.text('Finance').last);
+      expect(find.text('Who works here'), findsOneWidget);
+      expect(find.text('Vikram Jain'), findsOneWidget);
+    });
+
     testWidgets('a visit on any day and time, with a plan, on $name', (t) async {
       final m = await start(t, AppRole.salesManager, size, scale);
       final lead = m.leads.firstWhere((l) => l.customer == 'Kelo Constructions');

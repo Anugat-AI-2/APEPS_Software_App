@@ -111,6 +111,10 @@ class _AddLeadPageState extends State<AddLeadPage> {
         (_town, 'town'), (_pin, 'pincode'),
       ];
 
+  /// New customer or another brand: the GM can fix the answer for good.
+  late bool _locked = _old?['customerKindLocked'] == true;
+  bool get _mayLock => SampleScope.of(context).may('sales.read_all_leads');
+
   /// The machines as they were, by name.
   late final Map<String, int> _before = {
     for (final w in widget.lead?.wants ?? const <QuoteLine>[]) w.model: w.count,
@@ -214,6 +218,7 @@ class _AddLeadPageState extends State<AddLeadPage> {
     if (_competitor != (old['customerKind'] == 'competitor')) {
       now['customerKind'] = _competitor ? 'competitor' : 'new';
     }
+    if (_locked != (old['customerKindLocked'] == true)) now['customerKindLocked'] = _locked;
     var worth = moneyIn(_value);
     if (!_sameMachines) {
       final ids = await _machineIds(model.store);
@@ -286,9 +291,22 @@ class _AddLeadPageState extends State<AddLeadPage> {
             hint: '20ABCDE1234F1Z5',
             error: _wrong(!_gstin.hasMatch(_gst.text),
                 'It has 15 letters and numbers, like 20ABCDE1234F1Z5.')),
-        PillRow(const ['New customer', 'Uses another brand'],
-            selected: _competitor ? 'Uses another brand' : 'New customer',
-            onTap: (v) => setState(() => _competitor = v != 'New customer')),
+        if (_old?['customerKind'] == 'existing')
+          const Text('This company bought from us before.', style: AppText.body)
+        else if (_locked && !_mayLock)
+          Text('${_competitor ? 'Uses another brand' : 'New customer'}. Your GM has fixed this.',
+              style: AppText.body)
+        else ...[
+          PillRow(const ['New customer', 'Uses another brand'],
+              selected: _competitor ? 'Uses another brand' : 'New customer',
+              onTap: (v) => setState(() => _competitor = v != 'New customer')),
+          if (_old != null && _mayLock)
+            SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                title: const Text('Only the GM may change this', style: AppText.row),
+                value: _locked,
+                onChanged: (on) => setState(() => _locked = on)),
+        ],
         const SizedBox(height: 10),
         const GroupTitle('Where is the site?'),
         PickField('Place on the map',
@@ -642,7 +660,18 @@ class CustomersPage extends StatefulWidget {
 
 class _CustomersPageState extends State<CustomersPage> {
   String _query = '';
+  String _kind = 'All';
   final _picked = <String, String>{};
+
+  /// The quick choices of the website, in the same order.
+  static final _kinds = <String, bool Function(Json)>{
+    'All': (_) => true,
+    'Repeat buyers': (c) => numOf(c['machines']) >= 2,
+    'Bought this year': (c) =>
+        textOf(c['lastInvoiceDate']).startsWith('${SampleModel.today.year}'),
+    'New from leads': (c) => c['origin'] == 'from_lead',
+    'No machine yet': (c) => numOf(c['machines']) == 0,
+  };
   static final _by = [
     Sieve<Json>('District', (c) => [textOf(c['district'])]),
     Sieve<Json>('Machine', (c) => [for (final m in c['models'] as List? ?? const []) '$m']),
@@ -667,6 +696,7 @@ class _CustomersPageState extends State<CustomersPage> {
               load: (s) async => rowsOf(await s.get('/sales/customer-directory')),
               builder: (context, all) {
                 final found = all
+                    .where(_kinds[_kind]!)
                     .where((c) => Sieves.lets(c, _by, _picked))
                     .where((c) => '${c['name']} ${c['district']} ${c['contactPerson']} ${c['models']}'
                         .toLowerCase()
@@ -680,6 +710,17 @@ class _CustomersPageState extends State<CustomersPage> {
                         shortRupees(sum('totalAmount'))),
                   ),
                   const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    child: Row(spacing: 8, children: [
+                      for (final k in _kinds.entries)
+                        if (all.where(k.value).length case final n when n > 0 || k.key == _kind)
+                          ChoicePill('${k.key}  $n', selected: k.key == _kind,
+                              onTap: () => setState(() => _kind = k.key)),
+                    ]),
+                  ),
+                  const SizedBox(height: 8),
                   Sieves<Json>(all, _by, picked: _picked, onChanged: () => setState(() {})),
                   const SizedBox(height: 10),
                   if (found.isEmpty)

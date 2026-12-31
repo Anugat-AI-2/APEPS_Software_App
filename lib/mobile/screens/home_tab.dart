@@ -241,7 +241,7 @@ class _Today extends StatelessWidget {
             : TimeLabel(t.minutes ?? -1),
         title: t.title,
         struck: t.done,
-        text: t.from,
+        text: [if (const ['Urgent', 'High'].contains(t.priority)) t.priority, t.from].join(', '),
         trailing: DoneCircle(task: t));
 }
 

@@ -274,27 +274,30 @@ class ChoicePill extends StatelessWidget {
       );
 }
 
-Future<void> showBookVisit(BuildContext context, Lead lead) =>
+/// [move] is a visit that is booked already and goes to another day.
+Future<void> showBookVisit(BuildContext context, Lead lead, {DayEvent? move}) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _BookVisitSheet(lead: lead),
+      builder: (_) => _BookVisitSheet(lead: lead, move: move),
     );
 
 class _BookVisitSheet extends StatefulWidget {
-  const _BookVisitSheet({required this.lead});
+  const _BookVisitSheet({required this.lead, this.move});
   final Lead lead;
+  final DayEvent? move;
   @override
   State<_BookVisitSheet> createState() => _BookVisitSheetState();
 }
 
 class _BookVisitSheetState extends State<_BookVisitSheet> {
   static const _times = [10 * 60, 11 * 60 + 30, 14 * 60, 15 * 60 + 30, 17 * 60];
-  final _title = TextEditingController(), _agenda = TextEditingController(),
+  late final _title = TextEditingController(text: widget.move?.note);
+  final _agenda = TextEditingController(),
       _note = TextEditingController();
   DateTime _day = SampleModel.inDays(1);
-  int? _time;
+  late int? _time = (widget.move?.minutes ?? -1) < 0 ? null : widget.move!.minutes;
   bool _more = false;
 
   @override
@@ -318,10 +321,12 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Book a visit', style: AppText.pageTitle),
+          Text(widget.move == null ? 'Book a visit' : 'Move this visit', style: AppText.pageTitle),
           const SizedBox(height: 2),
           Text('${widget.lead.customer}, ${widget.lead.place}',
               style: AppText.body),
+          if (widget.move case final old?)
+            Text('Now: ${shortDate(old.day)}, ${old.time}', style: AppText.body),
           const SizedBox(height: 20),
           const Text('Which day?', style: AppText.title),
           const SizedBox(height: 10),
@@ -366,20 +371,23 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
             ),
           const SizedBox(height: 10),
           PrimaryButton(
-            when == null ? 'Choose a time' : 'Book $when',
+            when == null ? 'Choose a time' : '${widget.move == null ? 'Book' : 'Move to'} $when',
             icon: Icons.event_available_outlined,
             onPressed: time == null
                 ? null
                 : () async {
                     final page = Navigator.of(context).context;
-                    final save = SampleScope.of(context).bookVisit(widget.lead, _day, time,
-                        about: [
-                          for (final c in [_title, _agenda, _note])
-                            if (c.text.trim().isNotEmpty) c.text.trim(),
-                        ].join('. '));
+                    final about = [
+                      for (final c in [_title, _agenda, _note])
+                        if (c.text.trim().isNotEmpty) c.text.trim(),
+                    ].join('. ');
+                    final model = SampleScope.of(context), old = widget.move;
+                    final save = old == null
+                        ? model.bookVisit(widget.lead, _day, time, about: about)
+                        : model.moveVisit(widget.lead, old, _day, time, about: about);
                     Navigator.of(context).pop();
                     if (await saved(page, save) && page.mounted) {
-                      showNote(page, 'Visit booked for $when');
+                      showNote(page, 'Visit ${old == null ? 'booked for' : 'moved to'} $when');
                     }
                   },
           ),

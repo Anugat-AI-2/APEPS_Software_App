@@ -36,9 +36,22 @@ void openAbout(BuildContext context, String event, Object? kind, Object? id) {
   if (place != null) openPage(context, place);
 }
 
-class NotificationsPage extends StatelessWidget {
+class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key, required this.onHelp});
   final VoidCallback onHelp;
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  String _show = 'All';
+  static final _kinds = <String, bool Function(Json)>{
+    'All': (_) => true,
+    'Unread': (n) => n['read'] != true,
+    for (final (name, kind) in const [('Sales', 'sales'), ('Tasks', 'task'), ('Visits', 'visit'),
+      ('Leave', 'leave')])
+      name: (n) => n['category'] == kind,
+  };
 
   static (IconData, Tone) _look(String event) => event.contains('reject') ||
           event.contains('sent_back') || event.contains('overdue')
@@ -66,7 +79,7 @@ class NotificationsPage extends StatelessWidget {
   Widget build(BuildContext context) => CompactPage(
         title: 'Notifications',
         subtitle: 'Tap one to go there. Swipe to remove',
-        onHelp: onHelp,
+        onHelp: widget.onHelp,
         children: [
           Loaded(
               load: (s) async => rowsOf(await s.get('/notifications')),
@@ -75,9 +88,24 @@ class NotificationsPage extends StatelessWidget {
                   return const Nothing('Nothing new', 'We tell you here when something happens',
                       icon: Icons.notifications_none_rounded);
                 }
-                final fresh = all.where((n) => n['read'] != true).toList();
-                final old = all.where((n) => n['read'] == true).toList();
+                final some = all.where(_kinds[_show]!).toList();
+                final fresh = some.where((n) => n['read'] != true).toList();
+                final old = some.where((n) => n['read'] == true).toList();
                 return Parts([
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    child: Row(spacing: 8, children: [
+                      for (final k in _kinds.entries)
+                        if (all.where(k.value).length case final n when n > 0 || k.key == _show)
+                          ChoicePill('${k.key}  $n', selected: k.key == _show,
+                              onTap: () => setState(() => _show = k.key)),
+                    ]),
+                  ),
+                  const SizedBox(height: 12),
+                  if (some.isEmpty)
+                    Nothing('Nothing here', _show == 'Unread' ? 'You have read everything' : 'Choose "All" to see the rest',
+                        icon: Icons.notifications_none_rounded),
                   if (fresh.isNotEmpty) ...[
                     GroupTitle('New', count: fresh.length, action: 'Mark all as read',
                         onAction: () => send(context, (s) => s.post('/notifications/read-all'))),

@@ -388,17 +388,17 @@ class RoleAvatar extends StatelessWidget {
   final AppRole role;
   final double size;
   @override
-  Widget build(BuildContext context) => role == AppRole.salesManager &&
-          !SampleScope.of(context).isLive
-      ? PersonAvatar(size: size)
-      : ClipOval(
-          child: Monogram(
-              !SampleScope.of(context).isLive
-                  ? role.person
-                  : role == SampleScope.of(context).role
-                      ? SampleScope.of(context).person
-                      : role.label.replaceAll(RegExp('[^A-Za-z ]'), ' '),
-              size: size));
+  Widget build(BuildContext context) {
+    final model = SampleScope.of(context);
+    final picture = role == model.role
+        ? model.picture : !model.isLive && role == AppRole.salesManager ? 4 : null;
+    return picture != null
+        ? PersonAvatar(size: size, picture: picture)
+        : ClipOval(
+            child: Monogram(
+                model.isLive ? role.label.replaceAll(RegExp('[^A-Za-z ]'), ' ') : role.person,
+                size: size));
+  }
 }
 
 /// The strip that shows whose app this is.

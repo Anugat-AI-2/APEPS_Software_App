@@ -131,12 +131,13 @@ class SampleAdmin {
   ];
   final _lines = <Json>[
     for (final (i, (who, work, where, bad)) in const [
-      ('Dhamtari Builders', 'School road', 'Dhamtari', ''), ('Kurud Infra', 'Canal bridge', 'Kurud', ''),
-      ('', 'Village road', 'Kanker', 'awardee'),
+      ('Dhamtari Builders', 'Road', 'Bokaro, Jharkhand', ''), ('Kurud Infra', 'Bridge', 'Patna, Bihar', ''),
+      ('', 'Road', 'Kanker', 'awardee'),
     ].indexed)
       {'id': 'n$i', 'row_number': i + 2, 'status': bad.isEmpty ? 'valid' : 'flagged',
         'issues': <Json>[if (bad.isNotEmpty) {'field': bad, 'code': 'missing'}],
-        'normalized': <String, dynamic>{if (who.isNotEmpty) 'awardee': who, 'project': work, 'location': where},
+        'normalized': <String, dynamic>{if (who.isNotEmpty) 'awardee': who, 'project': work, 'location': where,
+          'order_value_cr': [12.5, 3.2, 0.8][i]},
         'corrected': <String, dynamic>{}},
   ];
   final _given = <Json>[];
@@ -171,7 +172,13 @@ class SampleAdmin {
       case ['admin', 'users', final id, 'memberships']:
         return _jobsOf(id);
       case ['org']:
-        return {'people': people.where((p) => p['isActive'] == true).toList(), 'units': _units,
+        return {'people': [
+          for (final p in people)
+            if (p['isActive'] == true)
+              {...p, 'departmentId': p['departmentId'] ?? switch (p['role']) {
+                'finance_manager' || 'finance_executive' => 'd3',
+                'sales_manager' || 'sales_executive' => 'd1', _ => null}},
+        ], 'units': _units,
           'departments': _departments};
       case ['admin', 'roles']:
         return [
@@ -245,16 +252,6 @@ class SampleAdmin {
         return _checked;
       case ['sales', 'visits', _, 'report-versions']:
         return const [];
-      case ['tasks']:
-        return {'rows': [
-          for (final (i, (who, what, days)) in const [
-            ('Rajat Sharma', 'Send machine photos to Mahanadi Infra', -1),
-            ('Vikram Jain', 'Send the invoice to Shabari Roads', -2),
-            ('Farah Ali', 'Call the bank about the loan', 0),
-          ].indexed)
-            {'id': 'late-$i', 'title': what, 'assigneeId': who, 'assigneeName': who,
-              'status': 'assigned', 'deadlineDate': _day(days), 'isOverdue': days < 0},
-        ]};
       case ['hr', 'leave-balance', 'history']:
         return [
           for (final g in _given)
@@ -446,9 +443,14 @@ class SampleAdmin {
           'status': 'review', 'target': at.last.split('-').first, 'remaining_rows': 3, 'created_at': _ago(0)});
         return {'importId': _lists.first['id'], 'totalRows': 3, 'flaggedRows': 1};
       case ['sales', 'tender-imports' || 'customer-imports', _, 'commit']:
-        final good = _lines.where((l) => l['status'] == 'valid' || l['status'] == 'fixed').toList();
+        final only = body['selectedRowIds'] as List?;
+        final good = _lines.where((l) => (l['status'] == 'valid' || l['status'] == 'fixed') &&
+            (only == null || only.contains(l['id']))).toList();
         for (final l in good) {
           l['status'] = 'committed';
+        }
+        if (body['discardRemaining'] == true) {
+          _lines.removeWhere((l) => l['status'] != 'committed');
         }
         return {'committed': good.length, 'duplicatesSkipped': 0};
       case ['sales', 'monthly-targets', 'bulk'] || ['sales', 'customer-sales', 'register']:

@@ -5,6 +5,7 @@ import 'jobs.dart';
 import 'sample_admin.dart';
 import 'sample_data.dart';
 import 'store.dart';
+import 'task_words.dart';
 
 /// Stands in for the server in the samples: the same questions and the same
 /// shapes, with made-up answers that are kept until the app is closed.
@@ -48,9 +49,41 @@ class SampleStore implements Store {
   Json _note(String event, String title, String text, int days, String kind,
           {bool read = false}) =>
       {'id': _newId, 'eventType': event, 'title': title, 'message': text,
-        'occurredAt': _ago(days, 8), 'read': read, 'subject': {'kind': kind, 'id': title}};
+        'category': kind, 'occurredAt': _ago(days, 8), 'read': read, 'subject': {'kind': kind, 'id': title}};
 
   final _questions = <Json>[];
+
+  /// What the samples keep of a task beside its row on the phone.
+  final _more = <String, Json>{};
+
+  /// Work given to others, by whoever is looking.
+  late final _gave = <Json>[
+    for (final (i, (who, what, days, status, about)) in const [
+      ('Rajat Sharma', '[Urgent] Send machine photos to Mahanadi Infra', -1, 'in_progress',
+          'Customer / Company: Mahanadi Infra\n\nTwo photos of the mixer, from the front and the side.'),
+      ('Vikram Jain', '[High] Send the invoice to Shabari Roads', -2, 'assigned',
+          'Customer / Company: Shabari Roads'),
+      ('Farah Ali', 'Call the bank about the loan', 0, 'assigned', null),
+      ('Sunil Dewangan', 'Collect the signed papers', 3, 'in_review', null),
+      ('Rajat Sharma', '[Low] Tidy the display yard', -6, 'closed', null),
+    ].indexed)
+      {'id': 'late-$i', 'title': what, 'description': about, 'assigneeId': who, 'assigneeName': who,
+        'status': status, 'deadlineDate': _day(days), 'deadlineTime': null},
+  ];
+  Json? _gaveOf(String id) => _gave.where((t) => t['id'] == id).firstOrNull;
+  Json _gaveNow(Json t) => {
+        ...t, 'assignerId': model.personId, 'assignerName': model.role.person,
+        'isSelfAssigned': false,
+        'isOverdue': !taskOver(t['status']) && t['deadlineDate'] != null &&
+            dayOf(t['deadlineDate']).isBefore(SampleModel.today),
+        'progressPct': t['status'] == 'closed' ? 100 : _progress[t['id']]?.first['percent'],
+        'canReportProgress': false,
+        'allowedTransitions': switch (t['status']) {
+          'closed' => const ['in_progress'],
+          'cancelled' => const <String>[],
+          'in_review' => const ['closed', 'in_progress', 'cancelled'],
+          _ => const ['cancelled', 'delayed'],
+        }};
   final _progress = <String, List<Json>>{};
   final _targets = <String, Json>{};
   var _tiers = <Json>[
@@ -154,22 +187,37 @@ class SampleStore implements Store {
             if (s.name != model.role.person)
               {'userId': s.name, 'name': s.name, 'roleCode': _codes[s.job] ?? s.job},
         ];
+      case ['tasks']:
+        return {'rows': [
+          if (ask['view'] == 'assigned_to_me')
+            for (final t in model.tasks) await get('/tasks/${Uri.encodeComponent(t.id)}')
+          else
+            for (final t in _gave) _gaveNow(t),
+        ]};
+      case ['tasks', final id, 'events'] when _gaveOf(id) != null:
+        return [{'fromStatus': null, 'toStatus': 'assigned', 'actorName': model.role.person,
+          'note': null, 'recordedAt': _ago(4)}, ..._happened(id)];
       case ['tasks', final id, 'events']:
         return [{'fromStatus': null, 'toStatus': 'assigned', 'actorName': 'Meera Iyer',
           'note': null, 'recordedAt': _ago(2)},
           if (_task(id).done)
             {'fromStatus': 'in_progress', 'toStatus': 'closed', 'actorName': model.role.person,
-              'note': null, 'recordedAt': _ago(0)}];
+              'note': null, 'recordedAt': _ago(0)},
+          ..._happened(id)];
       case ['tasks', final id, 'progress']:
         return _progress[id] ?? const [];
+      case ['tasks', final id] when _gaveOf(id) != null:
+        return _gaveNow(_gaveOf(id)!);
       case ['tasks', final id]:
-        final t = _task(id), last = _progress[id]?.first;
-        return {'id': id, 'title': t.title, 'description': null,
-          'status': t.done ? 'closed' : last == null ? 'assigned' : 'in_progress',
+        final t = _task(id), last = _progress[id]?.first, own = t.from == 'Added by you';
+        return {'id': id, 'title': TaskWords(t.title, priority: t.priority).asTitle,
+          'description': null, 'assignerId': own ? model.personId : t.from,
+          ...?_more[id],
+          'status': t.done ? 'closed' : _more[id]?['status'] ?? (last == null ? 'assigned' : 'in_progress'),
           'assigneeName': model.role.person, 'assignerName': t.from.replaceFirst('From ', ''),
           'isSelfAssigned': t.from == 'Added by you', 'isOverdue': t.group == TaskGroup.late,
           'due': t.due, 'progressPct': t.done ? 100 : last?['percent'],
-          'allowedTransitions': t.done ? const [] : const ['closed'],
+          'allowedTransitions': t.done ? const [] : const ['closed', 'delayed'],
           'canReportProgress': !t.done};
       case ['sales', 'leads', 'classify']:
         final old = _customers.where((c) =>
@@ -284,6 +332,21 @@ class SampleStore implements Store {
     return _admin.get(at, ask) ?? (throw ApiProblem('The samples have nothing at $path.'));
   }
 
+  List<Json> _happened(String id) => rowsOf(_more[id]?['events']);
+  void _happens(String id, Json body) => ((_more[id] ??= {})['events'] ??= <Json>[]).add({
+        'fromStatus': 'assigned', 'toStatus': body['status'], 'note': body['note'],
+        'actorName': model.role.person, 'recordedAt': _ago(0)});
+
+  /// A row in the task list, made again from what was written.
+  TaskItem _written(Json t, String from, [String? id]) {
+    final day = t['deadlineDate'] == null ? null : dayOf(t['deadlineDate']);
+    final today = day == SampleModel.today;
+    return TaskItem(t['title'] as String, from,
+        day == null ? 'No date' : [today ? 'Today' : shortDate(day), ?t['deadlineTime']].join(', '),
+        today ? TaskGroup.today : TaskGroup.later, null, id)
+      ..customer = TaskWords.read('', t['description']).customer;
+  }
+
   TaskItem _task(String id) => model.tasks.firstWhere((t) => t.id == id,
       orElse: () => throw const ApiProblem('This task is not here any more.'));
   List<Json> _sales(Json c) => [
@@ -301,14 +364,14 @@ class SampleStore implements Store {
       case ['notifications', final id, 'read']:
         notifications.firstWhere((n) => n['id'] == id)['read'] = true;
       case ['tasks']:
-        final to = body['assigneeId'], day = body['deadlineDate'];
-        if (to != null && to != model.role.person) return {};
-        final date = day == null ? null : dayOf(day);
-        final today = date == SampleModel.today;
-        model.tasks.add(TaskItem(body['title'] as String, 'Added by you',
-            date == null ? 'No date' : [today ? 'Today' : shortDate(date), ?body['deadlineTime']]
-                .join(', '),
-            today ? TaskGroup.today : TaskGroup.later));
+        final to = body['assigneeId'];
+        if (to != null && to != model.role.person) {
+          _gave.insert(0, {...body, 'id': _newId, 'assigneeName': to, 'status': 'assigned'});
+          return {};
+        }
+        final t = _written(body, 'Added by you');
+        model.tasks.add(t);
+        _more[t.id] = {...body};
       case ['tasks', final id, 'progress']:
         (_progress[id] ??= []).insert(0, {...body, 'reportedByName': model.role.person,
           'reportedAt': _ago(0)});
@@ -432,7 +495,21 @@ class SampleStore implements Store {
     };
     if (_admin.patch(Uri.parse(path).pathSegments, body)) return {};
     if (Uri.parse(path).pathSegments case ['tasks', final id, 'status']) {
-      _task(id).done = body['status'] == 'closed';
+      _happens(id, body);
+      if (_gaveOf(id) case final t?) {
+        t['status'] = body['status'];
+      } else {
+        _task(id).done = body['status'] == 'closed';
+        _more[id]!['status'] = body['status'];
+      }
+    } else if (Uri.parse(path).pathSegments case ['tasks', final id]) {
+      if (_gaveOf(id) case final t?) {
+        t.addAll(body);
+      } else {
+        final old = _task(id), all = {...await get('/tasks/${Uri.encodeComponent(id)}') as Json, ...body};
+        model.tasks[model.tasks.indexOf(old)] = _written(all, old.from, id);
+        (_more[id] ??= {}).addAll(body);
+      }
     } else if (Uri.parse(path).pathSegments case ['meetings', final id]) {
       model.events.removeWhere((e) => e.meeting?['id'] == id);
       if (body['status'] != 'CANCELLED') await post('/meetings', body);

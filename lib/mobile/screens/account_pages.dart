@@ -5,6 +5,7 @@ import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
 import '../kit.dart';
+import '../pictures.dart';
 import '../sample_data.dart';
 import '../store.dart';
 import '../theme.dart';
@@ -264,7 +265,19 @@ class ProfilePage extends StatelessWidget {
             final jobs = rowsOf(me['memberships']);
             return Parts([
               const SizedBox(height: 6),
-              Center(child: RoleAvatar(model.role, size: 92)),
+              Center(
+                child: Semantics(
+                  button: true,
+                  label: 'Change picture',
+                  child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => _changePicture(context),
+                      child: RoleAvatar(model.role, size: 92)),
+                ),
+              ),
+              Center(
+                  child: TextButton(
+                      onPressed: () => _changePicture(context), child: const Text('Change picture'))),
               const SizedBox(height: 12),
               Text('${me['name']}', style: AppText.pageTitle, textAlign: TextAlign.center),
               Text([
@@ -307,6 +320,56 @@ class ProfilePage extends StatelessWidget {
       ]),
     ]);
   }
+
+  Future<void> _changePicture(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) {
+        final model = SampleScope.of(context);
+        void choose(int? picture) {
+          model.choosePicture(picture);
+          Navigator.of(sheet).pop();
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Parts([
+            const Text('Choose your picture', style: AppText.pageTitle),
+            const Text('Only you see it, on this phone.', style: AppText.body),
+            const SizedBox(height: 14),
+            GridView.count(
+              crossAxisCount: 5,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (var i = 0; i < PersonAvatar.count; i++)
+                  Semantics(
+                    button: true,
+                    selected: model.picture == i,
+                    label: 'Picture ${i + 1}',
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => choose(i),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                width: 3,
+                                color: model.picture == i ? AppColors.blue : Colors.transparent)),
+                        child: PersonAvatar(picture: i)),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextButton(onPressed: () => choose(null), child: const Text('Use my first picture')),
+          ]),
+        );
+      });
 
   Future<void> _signOut(BuildContext context) async {
     final yes = await showModalBottomSheet<bool>(
