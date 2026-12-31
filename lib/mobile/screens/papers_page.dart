@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+
+import '../compact.dart';
+import '../components.dart';
+import '../job_widgets.dart';
+import '../jobs.dart';
+import '../sample_data.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+/// A new person's papers. Each gets its own yes or no.
+class PapersPage extends StatefulWidget {
+  const PapersPage(this.item, {super.key});
+  final WorkItem item;
+  @override
+  State<PapersPage> createState() => _PapersPageState();
+}
+
+class _PapersPageState extends State<PapersPage> {
+  /// Empty is a yes; anything else is why it goes back.
+  final Map<String, String> _said = {};
+
+  Future<void> _reject(String paper) async {
+    final reason = await askReason(context,
+        title: 'What is wrong with it?',
+        text: 'They will be asked to add the $paper again.',
+        button: 'Send it back',
+        reasons: const ['Not clear', 'Wrong paper', 'Out of date', 'Name does not match']);
+    if (reason != null && mounted) setState(() => _said[paper] = reason);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.item.job! as JoiningPapers;
+    final left = p.papers.length - _said.length;
+    final back = _said.values.where((r) => r.isNotEmpty).length;
+    return JobPage(
+      title: 'Joining papers',
+      note: '${_said.length} of ${p.papers.length}',
+      actions: [
+        PrimaryButton(
+            left > 0
+                ? '$left still to check'
+                : back == 0
+                    ? 'Finish, all papers are fine'
+                    : 'Finish, send $back back',
+            icon: left > 0 ? null : Icons.check_rounded,
+            onPressed: left > 0
+                ? null
+                : () {
+                    final result = back == 0 ? 'All papers approved' : '$back sent back';
+                    SampleScope.of(context).decide(widget.item, back == 0, result);
+                    final page = Navigator.of(context)..pop();
+                    showNote(page.context, '${p.person}: ${result.toLowerCase()}');
+                  }),
+      ],
+      children: [
+        Row(children: [
+          Monogram(p.person, size: 44),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(p.person, style: AppText.section),
+              Text(p.job, style: AppText.meta),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 14),
+        RowGroup(indent: 66, children: [
+          for (final paper in p.papers) _row(paper, _said[paper]),
+        ]),
+        const SizedBox(height: 12),
+        const Text('Tap a paper to open it. Then say yes or no.',
+            textAlign: TextAlign.center, style: AppText.meta),
+      ],
+    );
+  }
+
+  Widget _row(String paper, String? said) => CompactRow(
+        leading: IconTile(
+            said == null
+                ? Icons.description_outlined
+                : said.isEmpty ? Icons.check_rounded : Icons.close_rounded,
+            tone: said == null ? Tone.blue : said.isEmpty ? Tone.green : Tone.red,
+            size: 40),
+        title: paper,
+        text: said == null
+            ? 'Added yesterday'
+            : said.isEmpty ? 'Approved' : 'Sent back: ${said.toLowerCase()}',
+        textColor: said != null && said.isNotEmpty ? AppColors.red : null,
+        onTap: () => showNote(context, 'In the finished app this opens the $paper.'),
+        trailing: said != null
+            ? TextButton(
+                onPressed: () => setState(() => _said.remove(paper)),
+                child: const Text('Change'))
+            : Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                    tooltip: 'Send back $paper',
+                    onPressed: () => _reject(paper),
+                    icon: const Icon(Icons.close_rounded, color: AppColors.red)),
+                IconButton(
+                    tooltip: 'Approve $paper',
+                    onPressed: () => setState(() => _said[paper] = ''),
+                    icon: const Icon(Icons.check_rounded, color: AppColors.green)),
+              ]));
+}

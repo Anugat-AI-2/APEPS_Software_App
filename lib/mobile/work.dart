@@ -3,15 +3,38 @@ import 'package:flutter/material.dart';
 import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
+import 'jobs.dart';
 import 'lead_widgets.dart';
 import 'pictures.dart';
 import 'roles.dart';
 import 'sample_data.dart';
+import 'screens/papers_page.dart';
+import 'screens/payment_pages.dart';
+import 'screens/quote_pages.dart';
+import 'screens/visit_check_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The facts behind one waiting thing, and the buttons that settle it.
-Future<void> showWork(BuildContext context, WorkItem item) =>
+/// Opens the right place for a waiting thing: its own page, or a sheet with
+/// the facts when it only needs a yes or a no.
+Future<void> showWork(BuildContext context, WorkItem item) {
+  final page = switch (item.job) {
+    final Quote q => QuotePage.prepare(q, item: item),
+    VisitProof() => VisitCheckPage(item),
+    Deal() => DealPage(item),
+    JoiningPapers() => PapersPage(item),
+    _ => null,
+  };
+  if (item.job case GoTo(:final page)) {
+    openPage(context, page);
+    return Future.value();
+  }
+  return page == null
+      ? _showSheet(context, item)
+      : Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+}
+
+Future<void> _showSheet(BuildContext context, WorkItem item) =>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -22,10 +45,6 @@ Future<void> showWork(BuildContext context, WorkItem item) =>
           Text(item.title, style: AppText.pageTitle),
           Text(item.text, style: AppText.body),
           const SizedBox(height: 14),
-          if (item.photo) ...[
-            const SitePhoto(height: 180),
-            const SizedBox(height: 8),
-          ],
           for (final (name, value) in item.facts) FactRow(name, value),
           const SizedBox(height: 16),
           for (final (i, choice) in item.choices.indexed) ...[
@@ -45,7 +64,8 @@ Future<void> showWork(BuildContext context, WorkItem item) =>
 
 void _settle(
     BuildContext page, BuildContext sheet, WorkItem item, WorkChoice choice) {
-  SampleScope.of(sheet).settle(item, choice);
+  SampleScope.of(sheet)
+      .decide(item, choice == item.choices.first, choice.result);
   Navigator.of(sheet).pop();
   if (page.mounted) showNote(page, '${item.title}: ${choice.result.toLowerCase()}');
 }

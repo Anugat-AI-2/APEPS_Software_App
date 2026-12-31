@@ -4,10 +4,12 @@ import 'app.dart';
 import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
+import 'jobs.dart';
 import 'roles.dart';
 import 'sample_data.dart';
 import 'screens/customer_page.dart';
 import 'screens/log_visit_page.dart';
+import 'screens/quote_pages.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -321,38 +323,20 @@ class _BookVisitSheetState extends State<_BookVisitSheet> {
 }
 
 /// Asks the quotation desk to prepare one. Most of it is filled in already.
+/// Starts the quotation form, filled in from what we know about the lead.
 Future<void> showAskQuotation(BuildContext context, Lead lead) {
-  final price = TextEditingController(text: lead.value);
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (sheet) => SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-          20, 0, 20, 20 + MediaQuery.viewInsetsOf(sheet).bottom),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Ask for a quotation', style: AppText.pageTitle),
-        const Text('Your Sales Coordinator prepares it. Then you share it.',
-            style: AppText.body),
-        const SizedBox(height: 12),
-        FactRow('Customer', lead.customer),
-        FactRow('Machine', lead.machine),
-        FactRow('Deliver to', lead.place),
-        const SizedBox(height: 10),
-        const Text('Price you talked about', style: AppText.title),
-        const SizedBox(height: 8),
-        TextField(
-            controller: price,
-            style: AppText.body.copyWith(color: AppColors.ink)),
-        const SizedBox(height: 18),
-        PrimaryButton('Send to the desk', icon: Icons.send_rounded, onPressed: () {
-          SampleScope.of(sheet).quotationAsked(lead, price.text.trim());
-          Navigator.of(sheet).pop();
-          showNote(context, 'Asked for a quotation for ${lead.customer}');
-        }),
-      ]),
-    ),
-  );
+  final count = int.parse(lead.machine.split(' ').first);
+  final model = machinePrices.keys
+      .firstWhere((m) => lead.machine.toLowerCase().contains(m.toLowerCase()));
+  return Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => QuotePage.ask(
+          Quote(
+            customer: lead.customer,
+            askedBy: AppRole.salesManager.person,
+            asked: 'today',
+            site: lead.place,
+            lines: [QuoteLine(model, count, lead.lakh * 100000 ~/ count)]),
+          lead: lead)));
 }
 
 Future<void> showShareQuotation(BuildContext context, Lead lead) =>
@@ -372,6 +356,8 @@ Future<void> showShareQuotation(BuildContext context, Lead lead) =>
             FactRow('Goes to', lead.contact),
             FactRow('Machine', lead.machine),
             FactRow('Price', lead.value),
+            if (SampleScope.of(sheet).quoteOf(lead) case final q?)
+              FactRow('With tax', rupees(q.total)),
             const SizedBox(height: 18),
             PrimaryButton(
               'Share on WhatsApp',

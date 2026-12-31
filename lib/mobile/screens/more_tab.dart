@@ -41,25 +41,3 @@ class MoreTab extends StatelessWidget {
       ]);
 }
 
-/// The CEO's numbers, read from top to bottom.
-class AnalyticsTab extends StatelessWidget {
-  const AnalyticsTab({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final model = SampleScope.of(context);
-    return CompactPage(
-      title: 'Analytics',
-      subtitle: 'This month, all dealerships',
-      onHelp: () => openHelp(context),
-      children: [
-        StatRow(model.stats),
-        for (final f in model.facts) FactGroup(f),
-        const FactGroup(Facts('Why deals were lost', [
-          Fact('Price too high', '6', 'Half of all lost deals', part: .5),
-          Fact('Bought elsewhere', '4', 'Mostly excavators', part: .33),
-          Fact('Loan not approved', '2', 'Both in Bastar', part: .17),
-        ], icon: Icons.trending_down_rounded)),
-      ],
-    );
-  }
-}

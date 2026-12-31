@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'dates.dart';
+import 'jobs.dart';
 import 'roles.dart';
 import 'theme.dart';
 
@@ -76,7 +77,7 @@ class WorkChoice {
 /// Something waiting for a decision: a visit to check, a payment to confirm.
 class WorkItem {
   WorkItem(this.page, this.kind, this.title, this.text, this.button, this.choices,
-      {this.facts = const [], this.icon, this.late = false, this.photo = false, this.onDone});
+      {this.facts = const [], this.icon, this.late = false, this.job, this.onDone});
   final AppPage page;
   final String kind, title, text, button;
 
@@ -86,10 +87,13 @@ class WorkItem {
 
   /// Null shows the initials of [title].
   final IconData? icon;
-  final bool late, photo;
+  final bool late;
 
-  /// Runs with true for the usual answer.
-  final ValueChanged<bool>? onDone;
+  /// What its own page works on. Null means a yes or no is enough.
+  final Object? job;
+
+  /// Runs with true for the usual answer, else with the reason.
+  final void Function(bool yes, String reason)? onDone;
   String? result;
 }
 
@@ -251,7 +255,7 @@ class SampleModel extends ChangeNotifier {
           AppPage.approvals, 'Leave', who.person, '$kind, $days from $from',
           'Open', _yesNo,
           facts: [('Role', who.label), ('Leave', kind), ('From', from), ('For', days)],
-          onDone: (yes) => leaveAsked[who] = yes
+          onDone: (yes, _) => leaveAsked[who] = yes
               ? '$kind from $from, now with HR'
               : '$kind from $from was not approved'));
     }
@@ -260,8 +264,20 @@ class SampleModel extends ChangeNotifier {
 
   List<WorkItem> workOn(AppPage page) =>
       _work[role]!.where((w) => w.page == page).toList();
-  List<WorkItem> get openWork =>
-      _work[role]!.where((w) => w.result == null).toList();
+  List<WorkItem> get openWork => [
+        if (role == AppRole.hr && waitingOn(AppPage.attendance) > 0)
+          WorkItem(AppPage.attendance, '', 'Mark attendance',
+              '${waitingOn(AppPage.attendance)} people are not marked yet', 'Mark', const [],
+              icon: Icons.how_to_reg_rounded, job: const GoTo(AppPage.attendance)),
+        ..._work[role]!.where((w) => w.result == null),
+      ];
+
+  /// The number on a menu button.
+  int waitingOn(AppPage page) => page == AppPage.attendance
+      ? isDayOff(today)
+          ? 0
+          : staff.where((s) => markOn(0, s.name) == null).length
+      : workOn(page).where((w) => w.result == null).length;
 
   /// What fits on Home: a few of each kind of page, so none hides another.
   List<WorkItem> get topWork {
@@ -272,10 +288,61 @@ class SampleModel extends ChangeNotifier {
     ];
   }
 
-  void settle(WorkItem item, WorkChoice choice) {
-    item.result = choice.result;
-    item.onDone?.call(choice == item.choices.first);
+  void decide(WorkItem item, bool yes, String result, [String reason = '']) {
+    item.result = result;
+    item.onDone?.call(yes, reason);
     notifyListeners();
+  }
+
+  // ---- Attendance ----
+
+  static bool isDayOff(DateTime day) => day.weekday == DateTime.sunday;
+
+  /// What HR saved, by how many days ago. Earlier days are already done.
+  final Map<int, Map<String, DayMark>> _marks = {0: {...markedEarly}};
+
+  DayMark? markOn(int daysAgo, String person) {
+    final saved = _marks[daysAgo]?[person];
+    return saved ?? (daysAgo == 0 ? null : DayMark.present);
+  }
+
+  void saveMarks(int daysAgo, Map<String, DayMark> marks) {
+    (_marks[daysAgo] ??= {}).addAll(marks);
+    notifyListeners();
+  }
+
+  // ---- Quotations ----
+
+  final List<Quote> quotes = [
+    Quote(customer: 'Hasdeo Earthmovers', askedBy: 'Rajat Sharma', asked: 'yesterday',
+        site: 'Korba', late: true, pan: '',
+        note: 'They want delivery before the 20th.',
+        lines: [QuoteLine('Excavator', 1, 5800000)]),
+    Quote(customer: 'Indravati Builders', askedBy: 'Farah Ali', asked: 'today',
+        site: 'Kondagaon', lines: [QuoteLine('Self-loading mixer', 2, 3600000)]),
+    Quote(customer: 'Maikal Stone Works', askedBy: 'Farah Ali', asked: 'today',
+        site: 'Kawardha', lines: [QuoteLine('Crusher plant', 1, 21000000)]),
+    Quote(customer: 'Bastar Roadways', askedBy: 'Rajat Sharma', asked: 'yesterday',
+        site: 'Jagdalpur', status: QuoteStatus.ready,
+        lines: [QuoteLine('Excavator', 1, 6200000)]),
+    Quote(customer: 'Tandula Mines', askedBy: 'Farah Ali', asked: 'last week',
+        site: 'Balod', status: QuoteStatus.shared,
+        lines: [QuoteLine('Drill rig', 1, 13200000)]),
+  ];
+
+  Quote? quoteOf(Lead l) => quotes.where((q) => q.customer == l.customer).firstOrNull;
+
+  WorkItem _quoteItem(Quote q) => WorkItem(AppPage.quotations, 'To prepare', q.customer,
+      '${q.machines}, asked ${q.asked}', 'Prepare', const [], late: q.late, job: q);
+  WorkItem itemFor(Quote q) =>
+      _work[AppRole.coordinator]!.firstWhere((w) => w.job == q);
+
+  void quotationReady(WorkItem item, Quote q) {
+    q.status = QuoteStatus.ready;
+    leads.where((l) => l.customer == q.customer).firstOrNull
+      ?..need = LeadNeed.shareQuotation
+      ..next = 'Quotation is ready to share';
+    decide(item, true, 'Ready to share');
   }
 
   void toggleTask(TaskItem t) {
@@ -297,6 +364,12 @@ class SampleModel extends ChangeNotifier {
   void visitLogged(Lead l,
       {required bool wantsQuotation, required List<(String, String)> report}) {
     visitsWaiting++;
+    String fact(String name) => report.firstWhere((f) => f.$1 == name).$2;
+    final proof = VisitProof(
+        by: AppRole.salesManager.person, stamp: '${fact('Place')}, ${fact('Time')}');
+    void redo(String reason) => l
+      ..need = LeadNeed.redoVisit
+      ..next = 'Sent back: ${reason.toLowerCase()}';
     for (final e in events.where((e) => e.lead == l)) {
       e.done = true;
     }
@@ -307,54 +380,46 @@ class SampleModel extends ChangeNotifier {
           : 'Visit sent, waiting for the GM to check';
     _work[AppRole.gmSales]!.insert(0, WorkItem(
         AppPage.approvals, 'Visits', l.customer, 'Visited by Rajat Sharma today',
-        'Check', _checkVisit,
-        photo: true, facts: report,
-        onDone: (yes) {
+        'Check', const [], facts: report, job: proof,
+        onDone: (yes, reason) {
           if (yes) {
             if (l.need == LeadNeed.nothing) l.next = 'Visit verified, now with HR';
             _work[AppRole.hr]!.insert(0, WorkItem(
                 AppPage.approvals, 'Visits', l.customer,
-                'Rajat Sharma, verified by the GM', 'Check', _yesNo,
-                photo: true, facts: report,
-                onDone: (ok) {
+                'Rajat Sharma, verified by the GM', 'Check', const [],
+                facts: report, job: proof,
+                onDone: (ok, reason) {
+                  visitsWaiting--;
                   if (ok) {
-                    visitsWaiting--;
                     visitsCounted++;
+                  } else {
+                    redo(reason);
                   }
                 }));
           } else {
             visitsWaiting--;
-            l
-              ..need = LeadNeed.redoVisit
-              ..next = 'Sent back: please do this visit again';
+            redo(reason);
           }
         }));
     notifyListeners();
   }
 
   /// The Sales Manager asks; it lands on the Coordinator's desk.
-  void quotationAsked(Lead l, String price) {
+  void quotationAsked(Lead l, Quote q) {
     l
       ..need = LeadNeed.nothing
       ..next = 'Quotation is being prepared';
-    _work[AppRole.coordinator]!.insert(0, WorkItem(
-        AppPage.quotations, 'To prepare', l.customer,
-        '${l.machine}, asked today', 'Prepare', _prepare,
-        facts: [
-          ('Asked by', 'Rajat Sharma'),
-          ('Machine', l.machine),
-          ('Price', price),
-          ('Deliver to', l.place),
-        ],
-        onDone: (yes) => l
-          ..need = yes ? LeadNeed.shareQuotation : LeadNeed.askQuotation
-          ..next = yes
-              ? 'Quotation is ready to share'
-              : 'The desk needs more details'));
+    quotes
+      ..removeWhere((old) => old.customer == q.customer)
+      ..insert(0, q);
+    _work[AppRole.coordinator]!
+      ..removeWhere((w) => w.title == q.customer)
+      ..insert(0, _quoteItem(q));
     notifyListeners();
   }
 
   void quotationShared(Lead l) {
+    quoteOf(l)?.status = QuoteStatus.shared;
     l
       ..need = LeadNeed.nothing
       ..next = 'Quotation shared. Call in 2 days to follow up';
@@ -371,35 +436,47 @@ class SampleModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- Deals with Finance ----
+
+  final List<Deal> deals = [
+    Deal(customer: 'Kanker Infra', machine: '1 excavator', dealership: 'Bhilai',
+        by: 'Sunil Dewangan', price: 6200000, received: 5000000, expected: 1200000,
+        step: DealStep.due, dueText: 'Late. They promised it for ${shortDate(inDays(-4))}'),
+    Deal(customer: 'Arpa Aggregates', machine: '1 crusher plant', dealership: 'Raipur',
+        by: 'Rajat Sharma', price: 24000000, expected: 24000000, step: DealStep.bank),
+    Deal(customer: 'Tandula Mines', machine: '1 drill rig', dealership: 'Bhilai',
+        by: 'Farah Ali', price: 13200000, expected: 2000000, step: DealStep.advance),
+    Deal(customer: 'Sendri Cement', machine: '1 self-loading mixer',
+        dealership: 'Bilaspur', by: 'Farah Ali', price: 3700000, step: DealStep.sign),
+    Deal(customer: 'Shabari Roads', machine: '1 excavator', dealership: 'Raipur',
+        by: 'Rajat Sharma', price: 6000000, received: 2500000, expected: 3500000,
+        step: DealStep.due, dueText: 'They promised it for ${shortDate(inDays(2))}'),
+  ];
+
+  WorkItem _dealItem(int i, Deal d) => WorkItem(
+      AppPage.payments, '', d.customer,
+      switch (d.step) {
+        DealStep.advance => 'Confirm the ${shortRupees(d.expected)} advance',
+        DealStep.bank => '${shortRupees(d.left)}, paid by the bank',
+        DealStep.sign => 'Check it is ready to sign',
+        DealStep.due when i == 0 => '${shortRupees(d.left)}, 4 days late',
+        DealStep.due => '${shortRupees(d.left)}, due ${shortDate(inDays(2))}',
+      },
+      d.step == DealStep.due ? 'Record' : 'Check', const [],
+      late: i == 0, job: d,
+      onDone: (yes, _) {
+        if (yes) {
+          leads.where((l) => l.customer == d.customer).firstOrNull?.next =
+              'Finance has recorded the payment';
+        }
+      });
+
   // ---- What the other roles see ----
 
   static const _yesNo = [
     WorkChoice('Approve', 'Approved'),
     WorkChoice('Do not approve', 'Not approved'),
   ];
-  static const _checkVisit = [
-    WorkChoice('Yes, verify this visit', 'Verified, now with HR'),
-    WorkChoice('Send it back', 'Sent back'),
-  ];
-  static const _prepare = [
-    WorkChoice('Quotation is ready', 'Ready to share'),
-    WorkChoice('Ask for more details', 'Sent back for details'),
-  ];
-  static const _confirm = [
-    WorkChoice('Yes, ready to sign', 'Confirmed'),
-    WorkChoice('Send it back', 'Sent back'),
-  ];
-  static const _arrived = [
-    WorkChoice('The money has arrived', 'Payment recorded'),
-    WorkChoice('Not yet, remind me', 'Reminder set for tomorrow'),
-  ];
-  static const _mark = [
-    WorkChoice('Present', 'Present'),
-    WorkChoice('Half day', 'Half day'),
-    WorkChoice('On leave', 'On leave'),
-    WorkChoice('Absent', 'Absent'),
-  ];
-
   late final Map<AppRole, List<WorkItem>> _work = {
     AppRole.salesManager: [
       WorkItem(AppPage.approvals, 'Leave', 'Sunil Dewangan',
@@ -407,26 +484,20 @@ class SampleModel extends ChangeNotifier {
           facts: [('Role', 'Sales team'), ('From', shortDate(inDays(3))), ('For', '1 day')]),
     ],
     AppRole.coordinator: [
-      WorkItem(AppPage.quotations, 'To prepare', 'Hasdeo Earthmovers',
-          '1 excavator, asked yesterday', 'Prepare', _prepare, late: true,
-          facts: [('Asked by', 'Rajat Sharma'), ('Machine', '1 excavator'),
-            ('Price', '₹58 lakh'), ('Deliver to', 'Korba')]),
-      WorkItem(AppPage.quotations, 'To prepare', 'Indravati Builders',
-          '2 self-loading mixers, asked today', 'Prepare', _prepare,
-          facts: [('Asked by', 'Farah Ali'), ('Machine', '2 self-loading mixers'),
-            ('Price', '₹72 lakh'), ('Deliver to', 'Kondagaon')]),
-      WorkItem(AppPage.quotations, 'To prepare', 'Maikal Stone Works',
-          '1 crusher plant, asked today', 'Prepare', _prepare,
-          facts: [('Asked by', 'Farah Ali'), ('Machine', '1 crusher plant'),
-            ('Price', '₹2.10 Cr'), ('Deliver to', 'Kawardha')]),
+      for (final q in quotes)
+        if (q.status == QuoteStatus.asked) _quoteItem(q),
     ],
     AppRole.gmSales: [
       WorkItem(AppPage.approvals, 'Visits', 'Hasdeo Earthmovers',
-          'Visited by Farah Ali yesterday', 'Check', _checkVisit, photo: true,
+          'Visited by Farah Ali yesterday', 'Check', const [],
+          job: const VisitProof(by: 'Farah Ali', stamp: 'Korba, yesterday 3:40 pm',
+              remark: 'Will decide after seeing the price.'),
           facts: [('Met', 'Rakesh Sinha'), ('Place', 'Korba'),
             ('Machine', '1 excavator'), ('Interest', 'Hot')]),
       WorkItem(AppPage.approvals, 'Visits', 'Indravati Builders',
-          'Visited by Sunil Dewangan yesterday', 'Check', _checkVisit, photo: true,
+          'Visited by Sunil Dewangan yesterday', 'Check', const [],
+          job: const VisitProof(by: 'Sunil Dewangan', stamp: 'Keshkal, yesterday 5:15 pm',
+              flag: 'This was logged 32 km away from the customer. Look closely.'),
           facts: [('Met', 'Lata Markam'), ('Place', 'Kondagaon'),
             ('Machine', '2 self-loading mixers'), ('Interest', 'Warm')]),
       WorkItem(AppPage.approvals, 'New leads', 'Maikal Stone Works',
@@ -439,40 +510,17 @@ class SampleModel extends ChangeNotifier {
             ('For', '2 days'), ('Leave left', '6 days')]),
     ],
     AppRole.finance: [
-      WorkItem(AppPage.payments, 'Overdue', 'Kanker Infra',
-          '₹12 lakh, 4 days late', 'Open', _arrived, late: true,
-          facts: [('Still due', '₹12 lakh'), ('Promised', shortDate(inDays(-4))),
-            ('Dealership', 'Bhilai'), ('Sales Manager', 'Sunil Dewangan')]),
-      WorkItem(AppPage.payments, 'Deals to confirm', 'Arpa Aggregates',
-          '₹2.40 Cr, Raipur', 'Check', _confirm,
-          facts: [('Machine', '1 crusher plant'), ('Agreed price', '₹2.40 Cr'),
-            ('Paying by', 'Bank loan'), ('Bank order', 'Verified by the GM')]),
-      WorkItem(AppPage.payments, 'Deals to confirm', 'Tandula Mines',
-          '₹1.32 Cr, Durg', 'Check', _confirm,
-          facts: [('Machine', '1 drill rig'), ('Agreed price', '₹1.32 Cr'),
-            ('Paying by', 'Advance'), ('Advance', '₹20 lakh')]),
-      WorkItem(AppPage.payments, 'Due this week', 'Shabari Roads',
-          '₹35 lakh, due ${shortDate(inDays(2))}', 'Open', _arrived,
-          facts: [('Still due', '₹35 lakh'), ('Promised', shortDate(inDays(2))),
-            ('Dealership', 'Jagdalpur')]),
+      for (final (i, d) in deals.indexed) _dealItem(i, d),
     ],
     AppRole.hr: [
-      for (final (name, text) in [
-        ('Farah Ali', 'Sales Manager, Bilaspur'),
-        ('Sunil Dewangan', 'Sales team, Bhilai'),
-        ('Deepak Nishad', 'Service engineer, Raipur'),
-        ('Geeta Nag', 'Finance Executive'),
-      ])
-        WorkItem(AppPage.attendance, 'Still to mark', name, text, 'Mark', _mark,
-            facts: [('Day', longDate(today))]),
       WorkItem(AppPage.approvals, 'Leave', 'Rohit Verma',
           'Casual leave, manager said yes', 'Open', _yesNo,
           facts: [('Role', 'Finance Executive'), ('From', shortDate(inDays(4))),
             ('For', '1 day'), ('Leave left', '5 days')]),
       WorkItem(AppPage.approvals, 'Joining papers', 'Anjali Rathore',
-          '4 papers to check', 'Check', _yesNo,
-          facts: [('Photo', 'Added'), ('Marksheet', 'Added'),
-            ('Aadhaar', 'Added'), ('PAN', 'Added')]),
+          '4 papers to check', 'Check', const [],
+          job: const JoiningPapers('Anjali Rathore', 'Service engineer, joins on Monday',
+              ['Photo', 'Marksheet', 'Aadhaar', 'PAN'])),
     ],
     AppRole.ceo: [
       WorkItem(AppPage.approvals, 'Leave', 'Meera Iyer',
@@ -541,9 +589,6 @@ class SampleModel extends ChangeNotifier {
     ],
   };
 
-  int _waiting(AppPage page) =>
-      workOn(page).where((w) => w.result == null).length;
-
   /// The three numbers on Home.
   List<Stat> get stats {
     const blue = AppColors.blue, green = AppColors.green, amber = AppColors.amber;
@@ -551,10 +596,12 @@ class SampleModel extends ChangeNotifier {
     final work = Stat('Tasks', '$finished', ' / ${tasks.length}',
         finished / tasks.length, amber, lateTasks > 0 ? '$lateTasks late' : 'done',
         AppPage.tasks, warn: lateTasks > 0);
-    Stat left(String name, AppPage page, String note) {
-      final all = workOn(page).length, open = _waiting(page);
+    Stat left(String name, AppPage page) {
+      final all = workOn(page).length, open = waitingOn(page);
+      final late = openWork.where((w) => w.page == page && w.late).length;
       return Stat(name, '$open', ' waiting', all == 0 ? 1 : (all - open) / all, blue,
-          open == 0 ? 'all clear' : note, page);
+          open == 0 ? 'all clear' : late > 0 ? '$late late' : 'for you', page,
+          warn: late > 0);
     }
     return switch (role) {
       AppRole.salesManager => [
@@ -567,28 +614,30 @@ class SampleModel extends ChangeNotifier {
           work,
         ],
       AppRole.coordinator => [
-          left('Quotations', AppPage.quotations, '1 late'),
-          const Stat('Shared', '18', '', .72, green, 'this month', AppPage.quotations),
+          left('Quotations', AppPage.quotations),
+          Stat('Shared', '${17 + quotes.where((q) => q.status == QuoteStatus.shared).length}',
+              '', .72, green, 'this month', AppPage.quotations),
           work,
         ],
       AppRole.gmSales => [
-          left('Approvals', AppPage.approvals, 'for you'),
+          left('Approvals', AppPage.approvals),
           const Stat('Sold', '11', ' / 18', 11 / 18, green, 'team, this month',
               AppPage.sales),
           const Stat('Visits', '52', ' / 80', 52 / 80, amber, 'team, this month',
               AppPage.sales),
         ],
       AppRole.finance => [
-          left('Payments', AppPage.payments, '1 overdue'),
+          left('Payments', AppPage.payments),
           const Stat('Received', '₹4.6', ' Cr', .7, green, 'this month',
               AppPage.payments),
           work,
         ],
       AppRole.hr => [
-          Stat('Marked', '${42 + 4 - _waiting(AppPage.attendance)}', ' / 46',
-              (46 - _waiting(AppPage.attendance)) / 46, green, 'today',
+          Stat('Marked', '${staff.length - waitingOn(AppPage.attendance)}',
+              ' / ${staff.length}',
+              1 - waitingOn(AppPage.attendance) / staff.length, green, 'today',
               AppPage.attendance),
-          left('Approvals', AppPage.approvals, 'for you'),
+          left('Approvals', AppPage.approvals),
           work,
         ],
       AppRole.ceo => [
@@ -596,7 +645,7 @@ class SampleModel extends ChangeNotifier {
               AppPage.analytics),
           const Stat('Sold', '16', ' / 25', 16 / 25, blue, 'machines',
               AppPage.analytics),
-          left('Approvals', AppPage.approvals, 'for you'),
+          left('Approvals', AppPage.approvals),
         ],
     };
   }
@@ -617,10 +666,14 @@ class SampleModel extends ChangeNotifier {
               Fact('Sunil Dewangan', '8 / 20', 'visits, 1 machine sold', part: .4, warn: true),
             ]),
           ],
-        AppRole.finance => const [
+        AppRole.finance => [
             Facts('Still to come, by dealership', [
-              Fact('Bhilai', '₹12 lakh', '1 payment is late', warn: true),
-              Fact('Jagdalpur', '₹35 lakh', '1 payment this week'),
+              for (final place in {for (final d in deals) d.dealership})
+                Fact(place,
+                    shortRupees(deals
+                        .where((d) => d.dealership == place)
+                        .fold(0, (sum, d) => sum + d.left)),
+                    '${deals.where((d) => d.dealership == place && d.left > 0).length} deals'),
             ], icon: Icons.storefront_rounded),
           ],
         AppRole.hr => const [

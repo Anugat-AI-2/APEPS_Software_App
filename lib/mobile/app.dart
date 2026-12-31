@@ -5,10 +5,14 @@ import 'onboarding/intro_flow.dart';
 import 'onboarding/tour.dart';
 import 'roles.dart';
 import 'sample_data.dart';
+import 'screens/analytics_tab.dart';
+import 'screens/attendance_tab.dart';
 import 'screens/calendar_tab.dart';
 import 'screens/home_tab.dart';
 import 'screens/help_page.dart';
 import 'screens/more_tab.dart';
+import 'screens/payment_pages.dart';
+import 'screens/quote_pages.dart';
 import 'screens/sales_tab.dart';
 import 'screens/tasks_tab.dart';
 import 'theme.dart';
@@ -104,7 +108,7 @@ class _AppShellState extends State<AppShell> {
                 NavItem(p.icon, p.label,
                     count: p == AppPage.tasks
                         ? model.openTasks
-                        : model.workOn(p).where((w) => w.result == null).length),
+                        : model.waitingOn(p)),
             ],
           ),
         ),
@@ -141,6 +145,9 @@ Widget samplePage(BuildContext context, AppPage page) => switch (page) {
       AppPage.leads => const SalesTab(title: 'Leads'),
       AppPage.tasks => const TasksTab(),
       AppPage.calendar => const CalendarTab(),
+      AppPage.quotations => const QuotationsTab(),
+      AppPage.payments => const PaymentsTab(),
+      AppPage.attendance => const AttendanceTab(),
       AppPage.analytics => const AnalyticsTab(),
       AppPage.more => const MoreTab(),
       _ => WorkPage(page, onHelp: () => openHelp(context)),

@@ -1,43 +1,20 @@
 import 'package:apeps/mobile/app.dart';
 import 'package:apeps/mobile/compact.dart';
 import 'package:apeps/mobile/components.dart';
+import 'package:apeps/mobile/job_widgets.dart';
 import 'package:apeps/mobile/lead_widgets.dart';
 import 'package:apeps/mobile/roles.dart';
 import 'package:apeps/mobile/sample_data.dart';
 import 'package:apeps/mobile/work.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'mobile_samples_helpers.dart';
 
 /// Walks the sample screens the way a new person would. Layout overflow fails
 /// the test, so each walk also checks that the screens fit.
 void main() {
-  // Without the real font every letter is a wide square and nothing fits.
-  setUpAll(() async {
-    final font = FontLoader('Figtree')
-      ..addFont(rootBundle.load('assets/fonts/Figtree.ttf'));
-    await font.load();
-  });
-
-  void phone(WidgetTester tester, Size size, double textScale) {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = size;
-    tester.platformDispatcher.textScaleFactorTestValue = textScale;
-    addTearDown(tester.view.reset);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-  }
-
-  Future<void> tap(WidgetTester tester, Finder finder) async {
-    await tester.ensureVisible(finder.first);
-    await tester.pumpAndSettle();
-    await tester.tap(finder.first);
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> tab(WidgetTester tester, String name) => tap(
-      tester,
-      find.descendant(
-          of: find.byType(FloatingBar), matching: find.text(name)));
+  setUpAll(loadFont);
 
   Future<void> walk(WidgetTester tester) async {
     await tester.pumpWidget(const MobileSampleApp());
@@ -123,12 +100,6 @@ void main() {
     expect(find.text('HR marked you present'), findsOneWidget);
   }
 
-  Future<void> viewAs(WidgetTester tester, AppRole role) async {
-    await tab(tester, 'Home');
-    await tap(tester, find.text('View as'));
-    await tap(tester, find.text(role.about));
-  }
-
   /// Opens every page of every role, and the sheet behind each first row.
   Future<void> roles(WidgetTester tester) async {
     await tester.pumpWidget(const MobileSampleApp(skipIntro: true));
@@ -139,7 +110,8 @@ void main() {
         await tab(tester, page.label);
         if (find.byType(WorkRow).evaluate().isNotEmpty) {
           await tap(tester, find.byType(WorkRow));
-          expect(find.byType(BottomSheet), findsOneWidget);
+          expect(find.byType(BottomSheet).evaluate().isNotEmpty ||
+              find.byType(JobPage).evaluate().isNotEmpty, isTrue);
           tester.state<NavigatorState>(find.byType(Navigator).first).pop();
           await tester.pumpAndSettle();
         }
@@ -191,11 +163,7 @@ void main() {
     expect(find.text('4 to do, 1 late'), findsOneWidget);
   });
 
-  for (final (name, size, scale) in [
-    ('a usual phone', const Size(412, 892), 1.0),
-    ('a small phone', const Size(320, 640), 1.0),
-    ('large text', const Size(360, 740), 1.6),
-  ]) {
+  for (final (name, size, scale) in phones) {
     testWidgets('every role on $name', (tester) async {
       phone(tester, size, scale);
       await roles(tester);
@@ -209,20 +177,24 @@ void main() {
     await tap(tester, find.text('Suresh Patel, Siltara, Raipur'));
     for (final t in ['Take photo', 'Use this photo', 'Wants a quotation',
         'Next', 'Warm', 'Next', 'Send to my GM', 'Ask for the quotation',
-        'Send to the desk']) {
+        'Send to the quotation desk']) {
       await tap(tester, find.text(t));
     }
 
-    Future<void> decide(AppRole role, String page, String choice) async {
+    Future<void> open(AppRole role, String page) async {
       await viewAs(tester, role);
       await tab(tester, page);
       await tap(tester, find.text('Mahanadi Infra'));
-      await tap(tester, find.text(choice));
     }
 
-    await decide(AppRole.coordinator, 'Quotations', 'Quotation is ready');
-    await decide(AppRole.gmSales, 'Approvals', 'Yes, verify this visit');
-    await decide(AppRole.hr, 'Approvals', 'Approve');
+    await open(AppRole.coordinator, 'Quotations');
+    await tap(tester, find.text('Add the quotation PDF'));
+    await tap(tester, find.text('Save quotation'));
+    await open(AppRole.gmSales, 'Approvals');
+    await tap(tester, find.text('Yes, verify this visit'));
+    await tap(tester, find.byTooltip('Back'));
+    await open(AppRole.hr, 'Approvals');
+    await tap(tester, find.text('Approve this visit'));
 
     await viewAs(tester, AppRole.salesManager);
     expect(find.text('Quotation is ready to share'), findsOneWidget);

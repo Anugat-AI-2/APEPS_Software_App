@@ -14,7 +14,11 @@ class CompactPage extends StatelessWidget {
     required this.subtitle,
     required this.onHelp,
     required this.children,
+    this.footer,
   });
+
+  /// Stays above the bar while the page scrolls.
+  final Widget? footer;
   final String title, subtitle;
   final VoidCallback onHelp;
   final List<Widget> children;
@@ -23,8 +27,10 @@ class CompactPage extends StatelessWidget {
     final pad = MediaQuery.paddingOf(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(16, pad.top + 10, 16, pad.bottom + 12),
+      child: Stack(children: [
+        SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+            16, pad.top + 10, 16, pad.bottom + (footer == null ? 12 : 84)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             if (ModalRoute.of(context)?.isFirst ?? true)
@@ -42,7 +48,10 @@ class CompactPage extends StatelessWidget {
           const SizedBox(height: 14),
           ...children,
         ]),
-      ),
+        ),
+        if (footer != null)
+          Positioned(left: 16, right: 16, bottom: pad.bottom + 6, child: footer!),
+      ]),
     );
   }
 }

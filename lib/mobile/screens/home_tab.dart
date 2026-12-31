@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
+import '../jobs.dart';
 import '../guides.dart';
 import '../lead_widgets.dart';
 import '../roles.dart';
@@ -113,15 +114,22 @@ class _Attendance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final model = SampleScope.of(context);
+    final mark = model.markOn(0, model.role.person) ?? DayMark.present;
+    final present = mark == DayMark.present;
     return RowGroup(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
         child: Row(children: [
-          const Icon(Icons.check_circle_rounded, color: AppColors.green, size: 26),
+          Icon(
+              present
+                  ? Icons.check_circle_rounded
+                  : Icons.beach_access_outlined,
+              color: present ? AppColors.green : AppColors.blue, size: 26),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('HR marked you present', style: AppText.row),
+              Text(present ? 'HR marked you present' : 'HR marked: ${mark.label}',
+                  style: AppText.row),
               Text(
                   model.leaveAsked[model.role] ??
                       '${SampleModel.leaveLeft} leave days left',
