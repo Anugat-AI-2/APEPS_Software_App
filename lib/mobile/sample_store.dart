@@ -169,6 +169,9 @@ class SampleStore implements Store {
   }
 
   @override
+  Future<Uint8List> file(String path) async => Uint8List(0);
+
+  @override
   Future<dynamic> get(String path) async {
     final uri = Uri.parse(path), at = uri.pathSegments, ask = uri.queryParameters;
     int part(String name) => int.parse(ask[name]!);

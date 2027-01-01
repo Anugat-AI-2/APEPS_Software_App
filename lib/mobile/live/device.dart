@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart' as files;
 import 'package:flutter/foundation.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -57,6 +58,13 @@ Future<PaperFile?> listFromPhone() async {
   return file?.bytes == null ? null : PaperFile(file!.name, '', file.bytes!);
 }
 
+/// The phone asks where to keep it.
+Future<bool> keepOnPhone(String name, Uint8List bytes) async {
+  final at = await files.FilePicker.saveFile(fileName: name, bytes: bytes);
+  // A browser says nothing and puts it with the downloads.
+  return kIsWeb || at != null;
+}
+
 Future<PaperFile?> paperFromPhone(String from) async {
   if (from == 'pdf') {
     final pdf = await pdfFromPhone();
@@ -82,6 +90,70 @@ Future<bool> allowOnPhone(String what) async {
   final answer = await ask.request();
   if (answer.isPermanentlyDenied) await openAppSettings();
   return answer.isGranted || answer.isLimited;
+}
+
+/// Reads answers aloud with the phone's own voice.
+class PhoneVoice {
+  late final _tts = FlutterTts();
+  int _turn = 0;
+
+  /// The phone takes only so much at a time, so long answers go in parts.
+  static List<String> parts(String text, [int most = 3000]) {
+    final all = <String>[];
+    var left = text.trim();
+    while (left.length > most) {
+      var cut = left.lastIndexOf(RegExp(r'[.!?\n।]'), most - 1) + 1;
+      if (cut == 0) cut = left.lastIndexOf(' ', most - 1) + 1;
+      if (cut == 0) cut = most;
+      all.add(left.substring(0, cut).trim());
+      left = left.substring(cut).trim();
+    }
+    return [...all, if (left.isNotEmpty) left];
+  }
+
+  Future<bool> read(String text) async {
+    final mine = ++_turn;
+    try {
+      await _tts.stop();
+      await _tts.awaitSpeakCompletion(true);
+      final hindi = RegExp('[\u0900-\u097F]').hasMatch(text);
+      await _tts.setLanguage(hindi ? 'hi-IN' : 'en-IN');
+      for (final part in parts(text)) {
+        if (mine != _turn) return true;
+        if (!await _say(part)) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A phone without a voice never answers, so silence counts as a no.
+  Future<bool> _say(String part) async {
+    final over = Completer<bool>();
+    void end(bool well) {
+      if (!over.isCompleted) over.complete(well);
+    }
+
+    final silent = Timer(const Duration(seconds: 8), () => end(false));
+    _tts
+      ..setStartHandler(silent.cancel)
+      ..setCancelHandler(() => end(true))
+      ..setErrorHandler((_) => end(false));
+    unawaited(_tts.speak(part).then((said) => end(said != 0), onError: (_) => end(false)));
+    final well = await over.future;
+    silent.cancel();
+    return well;
+  }
+
+  Future<void> stop() async {
+    _turn++;
+    try {
+      await _tts.stop();
+    } catch (_) {
+      // Nothing was being read.
+    }
+  }
 }
 
 /// Writes down what is said until the person stops speaking.

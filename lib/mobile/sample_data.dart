@@ -406,6 +406,10 @@ class SampleModel extends ChangeNotifier {
     return 'What is planned for today?';
   }
 
+  /// Says it aloud. Done when it is finished or stopped. False when it cannot.
+  Future<bool> readAloud(String text) async => true;
+  Future<void> stopReading() async {}
+
   /// A page of the website, such as the terms. Empty in the samples.
   String webPage(String name) => '';
 
@@ -460,6 +464,8 @@ class SampleModel extends ChangeNotifier {
   /// An Excel or CSV list from the phone.
   Future<PaperFile?> chooseList() async => PaperFile('list.csv', 'text/csv',
       Uint8List.fromList('Model,Category,Version\nHaul Truck 60,Trucks,60 t\n'.codeUnits));
+  /// Asks where to keep a file. False when the person went back.
+  Future<bool> keepFile(String name, Uint8List bytes) async => true;
   Future<PaperFile?> choosePaper(String from, String name) async =>
       PaperFile('$name.jpg', 'image/jpeg', Uint8List(0));
 

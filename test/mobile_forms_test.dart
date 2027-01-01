@@ -1,10 +1,12 @@
 // The fuller sales forms and the filters above the lists.
 import 'package:apeps/mobile/app.dart';
 import 'package:apeps/mobile/components.dart';
-import 'package:apeps/mobile/kit.dart' show open;
+import 'package:apeps/mobile/kit.dart' show blankSheet, open;
 import 'package:apeps/mobile/lead_widgets.dart';
+import 'package:apeps/mobile/live/device.dart' show PhoneVoice;
 import 'package:apeps/mobile/roles.dart';
 import 'package:apeps/mobile/sample_data.dart';
+import 'package:apeps/mobile/sample_store.dart';
 import 'package:apeps/mobile/screens/list_pages.dart';
 import 'package:apeps/mobile/store.dart';
 import 'package:apeps/mobile/work.dart';
@@ -14,6 +16,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'mobile_samples_helpers.dart';
 
 void main() {
+  test('a long answer is read in parts, and nothing is lost', () {
+    final long = List.filled(400, 'The visit is on Monday.').join(' ');
+    final parts = PhoneVoice.parts(long);
+    expect(parts.every((p) => p.length <= 3000 && p.endsWith('.')), isTrue);
+    expect(parts.join(' '), long);
+    expect(PhoneVoice.parts('a' * 7000).join(), 'a' * 7000);
+    expect(PhoneVoice.parts('  '), isEmpty);
+  });
+
+  test('a blank sheet has the names on its first line', () async {
+    expect(String.fromCharCodes(await blankSheet('Model, Category')(SampleStore(SampleModel()))),
+        'Model,Category\n');
+  });
+
   setUpAll(loadFont);
 
   BuildContext bar(WidgetTester t) => t.element(find.byType(FloatingBar, skipOffstage: false));
@@ -144,6 +160,34 @@ void main() {
       await t.pumpAndSettle();
       expect(((m.workOn(AppPage.quotations).first.job)! as dynamic).gst, 12);
       expect(find.textContaining('GST 12%'), findsWidgets);
+    });
+
+    testWidgets('customers come from all tenders at once on $name', (t) async {
+      final m = await start(t, AppRole.gmSales, size, scale);
+      await go(t, m, AppPage.customers);
+      await tap(t, find.text('Add customers from tenders'));
+      await tap(t, find.text('Add them'));
+      expect(find.text('2 new customers added'), findsOneWidget);
+    });
+
+    testWidgets('a blank sheet is kept on the phone on $name', (t) async {
+      final m = await start(t, AppRole.gmSales, size, scale);
+      await go(t, m, AppPage.lists);
+      await tap(t, find.text('Customers'));
+      await tap(t, find.text('Get the blank sheet'));
+      expect(find.text('Saved as customers.csv. Fill it in with Excel.'), findsOneWidget);
+    });
+
+    testWidgets('an answer can be read aloud on $name', (t) async {
+      final m = await start(t, AppRole.gmSales, size, scale);
+      await go(t, m, AppPage.assistant);
+      await tap(t, find.byTooltip('Read answers aloud'));
+      expect(find.byTooltip('Stop reading answers aloud'), findsOneWidget);
+      await tap(t, find.text('Which tasks are late?'));
+      await tap(t, find.text('Read aloud'));
+      expect(find.text('Read aloud'), findsOneWidget);
+      await tap(t, find.byTooltip('Start again'));
+      expect(find.text('What do you want to know?'), findsOneWidget);
     });
 
     testWidgets('only the ticked lines of a list are saved, on $name', (t) async {

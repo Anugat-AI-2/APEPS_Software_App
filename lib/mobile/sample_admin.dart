@@ -462,6 +462,8 @@ class SampleAdmin {
         people.add(p);
       case ['sales', 'team-users', final id, 'deactivate']:
         _by(people, id)['isActive'] = false;
+      case ['sales', 'customers', 'seed-from-tenders']:
+        return {'created': 2, 'alreadyExisted': 1};
       case ['sales', 'visits', _, 'reopen-report'] || ['calendar', 'google', 'connect'] ||
             ['sales', 'customers', 'from-tender']:
         break;

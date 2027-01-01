@@ -54,15 +54,21 @@ class ListsPage extends StatelessWidget {
   }
 
   Future<void> _upload(BuildContext context, bool customers) async {
-    if (!await sure(
-            context,
-            customers ? 'Upload a customer list' : 'Upload a tender list',
-            'The first line needs names such as ${customers ? 'Name' : 'Awardee'}, Project, Division, '
-            'Order Value (in Cr), Contact Person, Contact No and Location. You check every line '
-            'before it is saved.',
-            'Choose the file') ||
-        !context.mounted) {
-      return;
+    final how = await pickOne(
+        context, customers ? 'Upload a customer list' : 'Upload a tender list', const [
+      Choice(true, 'Choose the file', 'You check every line before it is saved',
+          Icons.upload_file_rounded),
+      Choice(false, 'Get the blank sheet', 'It has the right names on the first line',
+          Icons.download_rounded),
+    ]);
+    if (how == null || !context.mounted) return;
+    if (!how.value) {
+      return keepSheet(context, customers ? 'customers.csv' : 'tenders.csv', blankSheet(customers
+          ? 'SL No, Name, Project, Description, Division, Order Value (in Cr), Address, '
+              'Contact Person, Email ID, Contact No, Date of Order, Total KM, Location'
+          : 'SL No, Project, Description, Division, Order Value (in Cr), Awardee, '
+              'Address of Awardee, Contact Person, Email ID, Contact No, Date of Order, '
+              'Total KM, Location'));
     }
     final file = await SampleScope.of(context).chooseList();
     if (file == null || !context.mounted) return;
@@ -528,7 +534,11 @@ class _RowListPageState extends State<RowListPage> {
     return JobPage(
       title: _kind.title,
       actions: rows == null
-          ? [PrimaryButton('Choose the file', icon: Icons.upload_file_rounded, onPressed: _choose)]
+          ? [
+              PrimaryButton('Choose the file', icon: Icons.upload_file_rounded, onPressed: _choose),
+              QuietButton('Get the blank sheet', () => keepSheet(context,
+                  '${_kind.title.toLowerCase().replaceAll(' ', '-')}.csv', blankSheet(_kind.columns))),
+            ]
           : [
               PrimaryButton(wrong.isEmpty ? 'Save all ${rows.length}' : 'Fix the file first',
                   icon: Icons.check_rounded, onPressed: wrong.isEmpty ? _save : null),
