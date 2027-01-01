@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../compact.dart';
+import '../blobs.dart';
 import '../components.dart';
 import '../pictures.dart';
 import '../accounts.dart';
@@ -157,7 +158,7 @@ class _TopRow extends StatelessWidget {
                           color: i == page
                               ? AppColors.amber
                               : i < page
-                                  ? AppColors.navy
+                                  ? AppColors.black
                                   : const Color(0xFFCBD3DE),
                           borderRadius: BorderRadius.circular(99)),
                       ),
@@ -216,25 +217,12 @@ class _IntroPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _StepLayout(
         body: [
-          Container(
+          SizedBox(
             height: 380,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(36),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFFFE9BF), Color(0xFFF9BE55)])),
-            child: ExcludeSemantics(
-              child: Stack(alignment: Alignment.center, children: [
-                Positioned(
-                  right: -70,
-                  top: -60,
-                  child: AnugatStar(
-                      size: 280, color: Colors.white.withValues(alpha: .38))),
-                picture,
-              ]),
-            ),
+            child: BlobCard(
+              tone: 1,
+              padding: EdgeInsets.zero,
+              child: ExcludeSemantics(child: Center(child: picture))),
           ),
           const SizedBox(height: 28),
           Text(title, style: AppText.display),
@@ -269,13 +257,15 @@ class _Halo extends StatelessWidget {
 class _StarPicture extends StatelessWidget {
   const _StarPicture();
   @override
-  Widget build(BuildContext context) => const _Halo(
+  Widget build(BuildContext context) => _Halo(
         child: SizedBox.square(
           dimension: 260,
           child: Stack(children: [
-            Center(child: AnugatStar(size: 210, color: AppColors.navy)),
-            Positioned(right: 18, top: 22, child: AnugatStar(size: 58, color: Colors.white)),
-            Positioned(left: 24, bottom: 34, child: AnugatStar(size: 38, color: AppColors.blue)),
+            const Center(child: AnugatStar(size: 210, color: AppColors.ink)),
+            const Positioned(right: 18, top: 22,
+                child: AnugatStar(size: 58, color: Colors.white)),
+            Positioned(left: 24, bottom: 34,
+                child: AnugatStar(size: 38, color: Hue.of(context).main)),
           ]),
         ));
 }
@@ -321,7 +311,7 @@ class _GuidePicture extends StatelessWidget {
               IconTile(icon, tone: tone, size: 40),
               const SizedBox(width: 12),
               Expanded(child: Text(text, style: AppText.title)),
-              const Icon(Icons.play_circle_fill_rounded, color: AppColors.navy),
+              const Icon(Icons.play_circle_fill_rounded, color: AppColors.black),
             ]),
           ),
         );
@@ -356,7 +346,7 @@ class _WorkPicture extends StatelessWidget {
               Container(
                   padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
                   decoration: BoxDecoration(
-                      color: AppColors.navy, borderRadius: BorderRadius.circular(12)),
+                      color: AppColors.black, borderRadius: BorderRadius.circular(12)),
                   child: Text(button, style: AppText.button.copyWith(color: Colors.white))),
             ]),
           ),
@@ -418,17 +408,19 @@ class _IsThisYouState extends State<_IsThisYou> with _Answers {
         Text('Check your details before you go on.',
             style: AppText.body.copyWith(fontSize: 17)),
         const SizedBox(height: 24),
-        AppCard(
+        BlobCard(
           padding: const EdgeInsets.all(24),
           child: Column(children: [
             RoleAvatar(model.role, size: 104),
             const SizedBox(height: 16),
-            Text(model.person, style: AppText.pageTitle, textAlign: TextAlign.center),
+            Text(model.person, style: AppText.pageTitle.copyWith(color: Colors.white),
+                textAlign: TextAlign.center),
             const SizedBox(height: 4),
             Text([
               if (!model.waitsForRole) model.role.label,
               if (model.place.isNotEmpty) model.place,
-            ].join('\n'), style: AppText.body, textAlign: TextAlign.center),
+            ].join('\n'), style: AppText.body.copyWith(color: Colors.white),
+                textAlign: TextAlign.center),
             if (widget.employeeId.isNotEmpty) ...[
               const SizedBox(height: 16),
               StatusPill('Employee ID  ${widget.employeeId}',

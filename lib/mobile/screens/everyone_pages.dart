@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
@@ -302,12 +303,13 @@ class _AssistantPageState extends State<AssistantPage> {
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                   children: [
                     if (_said.isEmpty) ...[
-                      const SizedBox(height: 8),
-                      const Text('What do you want to know?', style: AppText.pageTitle),
-                      const SizedBox(height: 4),
-                      const Text('Ask in your own words. Answers are about your own work.',
-                          style: AppText.body),
-                      const SizedBox(height: 16),
+                      const HeroCard('', 'What do you want to know?',
+                          leading: CircleAvatar(
+                              radius: 26,
+                              backgroundColor: Colors.white,
+                              child: AnugatStar(size: 30, color: AppColors.ink)),
+                          note: 'Ask in your own words. Answers are about your own work.'),
+                      const SizedBox(height: 10),
                       RowGroup(indent: 66, children: [
                         for (final i in _ideas(model.role))
                           LinkRow(Icons.auto_awesome_rounded, i, 'Tap to ask', tone: Tone.amber,
@@ -340,10 +342,10 @@ class _AssistantPageState extends State<AssistantPage> {
                     tooltip: 'Speak',
                     onPressed: _hearing ? null : _speak,
                     icon: Icon(_hearing ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
-                        color: AppColors.navy)),
+                        color: AppColors.black)),
                 IconButton.filled(
                     tooltip: 'Send',
-                    style: IconButton.styleFrom(backgroundColor: AppColors.navy),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.black),
                     onPressed: _thinking ? null : () => _ask(_text.text),
                     icon: const Icon(Icons.arrow_upward_rounded)),
               ]),
@@ -370,7 +372,7 @@ class _Bubble extends StatelessWidget {
           margin: EdgeInsets.only(bottom: 10, left: said.mine ? 48 : 0, right: said.mine ? 0 : 28),
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
           decoration: BoxDecoration(
-              color: said.mine ? AppColors.navy : Colors.white,
+              color: said.mine ? AppColors.black : Colors.white,
               borderRadius: BorderRadius.circular(18)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SelectableText(said.text.replaceAll('**', ''),
@@ -471,6 +473,10 @@ class VideosPage extends StatelessWidget {
         subtitle: 'Watch how a job is done',
         onHelp: onHelp,
         children: [
+          const HeroCard('', 'See it done once', tone: 1,
+              icon: Icons.play_arrow_rounded,
+              note: 'Videos use mobile data. Wi-Fi is better.'),
+          const SizedBox(height: 10),
           Loaded(
               load: (s) async => rowsOf(await s.get('/resources/videos')),
               builder: (context, all) => all.isEmpty
@@ -482,10 +488,6 @@ class VideosPage extends StatelessWidget {
                             textOf(v['description']), tone: Tone.amber,
                             onTap: () => openLink(context, textOf(v['url']))),
                     ])),
-          const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Text('Videos use mobile data. Wi-Fi is better.',
-                  style: AppText.meta, textAlign: TextAlign.center)),
         ],
       );
 }

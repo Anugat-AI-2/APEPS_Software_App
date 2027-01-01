@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../guides.dart';
@@ -41,17 +42,16 @@ class _HelpPageState extends State<HelpPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(4, 0, 4, 14),
-              child: Text('What do you want to do?', style: AppText.pageTitle)),
-            TextField(
+            HeroCard('', 'What do you want to do?', icon: Icons.menu_book_rounded,
+                note: '${guidesFor(model.role).length} short guides for your job',
+                below: TextField(
               controller: _search,
               onChanged: (_) => setState(() {}),
               style: AppText.body.copyWith(color: AppColors.ink),
               decoration: const InputDecoration(
                 hintText: 'Type a word, like "photo"',
-                prefixIcon: Icon(Icons.search_rounded))),
-            const SizedBox(height: 16),
+                prefixIcon: Icon(Icons.search_rounded)))),
+            const SizedBox(height: 10),
             if (found.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 20),
@@ -164,14 +164,22 @@ class _GuidePageState extends State<GuidePage> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 28, vertical: 20),
                         child: Column(children: [
-                          Container(
-                            width: 168,
-                            height: 168,
-                            decoration: const BoxDecoration(
-                                color: AppColors.amberSoft,
-                                shape: BoxShape.circle),
-                            child: Icon(s.icon, size: 76, color: AppColors.navy)),
-                          const SizedBox(height: 32),
+                          SizedBox(
+                            height: 250,
+                            width: double.infinity,
+                            child: BlobCard(
+                              tone: const [1, 0, 4, 3, 5][i % 5],
+                              child: Center(
+                                child: Container(
+                                  width: 128,
+                                  height: 128,
+                                  decoration: const BoxDecoration(
+                                      color: Colors.white, shape: BoxShape.circle),
+                                  child: Icon(s.icon, size: 62, color: AppColors.ink)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 28),
                           Text('Step ${i + 1} of ${steps.length}',
                               style: AppText.meta),
                           const SizedBox(height: 6),

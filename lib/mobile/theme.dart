@@ -1,78 +1,76 @@
 import 'package:flutter/material.dart';
 
-/// Colours, taken from the website's `globals.css` and `phone-feel.css`.
+/// Dark plum on warm paper. Colour comes in whole tiles, see `blobs.dart`.
 abstract final class AppColors {
-  static const navy = Color(0xFF0D2337);
-  static const night = Color(0xFF0B0B0C);
-  static const ink = Color(0xFF161D2B);
-  static const inkSoft = Color(0xFF414A5E);
-  static const inkMuted = Color(0xFF5F6779);
-  static const line = Color(0xFFE4E8EF);
-  static const wash = Color(0xFFF1F4F7);
-  static const canvas = Color(0xFFF5F5F2);
+  static const black = Color(0xFF1B1626);
+  static const night = Color(0xFF1B1626);
+  static const ink = Color(0xFF1B1626);
+  static const inkSoft = Color(0xFF4B4457);
+  static const inkMuted = Color(0xFF696277);
+  static const line = Color(0xFFE6E0D4);
+  static const wash = Color(0xFFF4F0E7);
+  static const canvas = Color(0xFFFDFBF6);
 
-  static const amber = Color(0xFFF5A524);
-  static const amberSoft = Color(0xFFFEF0D8);
-  static const amberText = Color(0xFF7A5206);
-  static const blue = Color(0xFF1A72C2);
-  static const blueSoft = Color(0xFFE6F1FD);
-  static const sky = Color(0xFF64B7FF);
-  static const green = Color(0xFF157F4E);
-  static const greenSoft = Color(0xFFE6F5EC);
-  static const red = Color(0xFFC42B3A);
-  static const redSoft = Color(0xFFFDE8EA);
+  static const marigold = Color(0xFFFFC53D);
+  static const amber = Color(0xFFF0A11F);
+  static const amberSoft = Color(0xFFFFEDC9);
+  static const amberText = Color(0xFF7A4A00);
+  static const blue = Color(0xFF2B43D6);
+  static const blueSoft = Color(0xFFE2E8FF);
+  static const sky = Color(0xFFAEBCFF);
+  static const green = Color(0xFF14724F);
+  static const greenSoft = Color(0xFFDCF3E6);
+  static const red = Color(0xFFB3261E);
+  static const redSoft = Color(0xFFFDE3DF);
 }
 
-/// The type scale. The website's phone sizes, one step larger so they can be
-/// read outdoors. Screens pick one of these and never invent a size.
+/// The type scale: Gabarito for titles and numbers, Figtree for the rest.
+/// Screens pick one of these and never invent a size.
 abstract final class AppText {
-  static const _f = 'Figtree';
+  static const _f = 'Figtree', _d = 'Gabarito', _back = ['Figtree'];
   static const display = TextStyle(
-    fontFamily: _f, fontSize: 28, height: 1.15, letterSpacing: -0.7,
-    fontWeight: FontWeight.w700, color: AppColors.ink);
+    fontFamily: _d, fontFamilyFallback: _back, fontSize: 32, height: 1.1,
+    letterSpacing: -.6, fontWeight: FontWeight.w800, color: AppColors.ink);
   static const pageTitle = TextStyle(
-    fontFamily: _f, fontSize: 24, height: 1.2, letterSpacing: -0.5,
-    fontWeight: FontWeight.w700, color: AppColors.ink);
+    fontFamily: _d, fontFamilyFallback: _back, fontSize: 26, height: 1.12,
+    letterSpacing: -.5, fontWeight: FontWeight.w800, color: AppColors.ink);
   static const section = TextStyle(
-    fontFamily: _f, fontSize: 17, height: 1.3, letterSpacing: -0.2,
-    fontWeight: FontWeight.w700, color: AppColors.ink);
+    fontFamily: _d, fontFamilyFallback: _back, fontSize: 18, height: 1.2,
+    letterSpacing: -.3, fontWeight: FontWeight.w700, color: AppColors.ink);
   static const title = TextStyle(
-    fontFamily: _f, fontSize: 16, height: 1.3, letterSpacing: -0.1,
-    fontWeight: FontWeight.w600, color: AppColors.ink);
+    fontFamily: _f, fontSize: 15.5, height: 1.3, letterSpacing: -.1,
+    fontWeight: FontWeight.w700, color: AppColors.ink);
   /// The first line of a compact row.
   static const row = TextStyle(
-    fontFamily: _f, fontSize: 15, height: 1.3, letterSpacing: -0.1,
-    fontWeight: FontWeight.w600, color: AppColors.ink);
+    fontFamily: _f, fontSize: 15, height: 1.25, letterSpacing: -.1,
+    fontWeight: FontWeight.w700, color: AppColors.ink);
   static const body = TextStyle(
-    fontFamily: _f, fontSize: 15, height: 1.45,
+    fontFamily: _f, fontSize: 15, height: 1.4,
     fontWeight: FontWeight.w400, color: AppColors.inkSoft);
   static const meta = TextStyle(
-    fontFamily: _f, fontSize: 13, height: 1.4,
+    fontFamily: _f, fontSize: 13, height: 1.3,
     fontWeight: FontWeight.w500, color: AppColors.inkMuted);
+  /// The small name over a number. Use through [Overline].
+  static const over = TextStyle(
+    fontFamily: _f, fontSize: 12.5, height: 1.3,
+    fontWeight: FontWeight.w600, color: AppColors.inkMuted);
   static const button = TextStyle(
-    fontFamily: _f, fontSize: 15, height: 1.2, fontWeight: FontWeight.w600);
+    fontFamily: _f, fontSize: 15, height: 1.2, fontWeight: FontWeight.w700);
 }
 
-/// Low lift for cards, high lift for bars and sheets (navy tinted, as on web).
-const cardShadow = [
-  BoxShadow(color: Color(0x0F14202F), blurRadius: 10, offset: Offset(0, 2)),
-];
-const barShadow = [
-  BoxShadow(color: Color(0x0F0D2337), blurRadius: 4, offset: Offset(0, 2)),
-  BoxShadow(
-    color: Color(0x4D0D2337), blurRadius: 32, spreadRadius: -10,
-    offset: Offset(0, 16)),
-];
+/// Cards lie flat on the paper. The outline is enough.
+const cardShadow = <BoxShadow>[];
+const cardRadius = 22.0;
 
 ThemeData buildMobileTheme() {
   final scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.navy,
-    primary: AppColors.navy,
+    seedColor: AppColors.black,
+    primary: AppColors.black,
     secondary: AppColors.amber,
     surface: Colors.white,
     error: AppColors.red,
   );
-  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+  const shape = StadiumBorder();
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
@@ -90,9 +88,9 @@ ThemeData buildMobileTheme() {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        foregroundColor: AppColors.navy,
+        foregroundColor: AppColors.black,
         backgroundColor: Colors.white,
-        side: const BorderSide(color: Color(0xFFCBD3DE), width: 1.5),
+        side: const BorderSide(color: Color(0xFFCFC7B8), width: 1.5),
         textStyle: AppText.button,
         shape: shape,
       ),
@@ -100,7 +98,7 @@ ThemeData buildMobileTheme() {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(48, 48),
-        foregroundColor: AppColors.navy,
+        foregroundColor: AppColors.black,
         textStyle: AppText.button,
       ),
     ),
@@ -108,30 +106,30 @@ ThemeData buildMobileTheme() {
       filled: true,
       fillColor: Colors.white,
       hintStyle: AppText.body.copyWith(color: AppColors.inkMuted),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppColors.line)),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFFCFC7B8), width: 1.5)),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppColors.line)),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Color(0xFFCFC7B8), width: 1.5)),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppColors.blue, width: 2)),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.black, width: 2)),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: AppColors.navy,
-      actionTextColor: AppColors.amber,
+      backgroundColor: AppColors.black,
+      actionTextColor: AppColors.marigold,
       contentTextStyle: AppText.body.copyWith(color: Colors.white),
-      shape: shape,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
     ),
   );
 }

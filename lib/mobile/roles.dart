@@ -32,7 +32,7 @@ enum AppPage {
   salesSteps('How selling works', Icons.stairs_rounded, 'The four steps of every lead'),
   checkedVisits('Checked visits', Icons.fact_check_rounded, 'Every visit that was decided'),
   lists('Excel lists', Icons.upload_file_rounded, 'Add many at once'),
-  reminders('Reminders', Icons.alarm_rounded, 'Late work, and who to remind'),
+  reminders('Reminders', Icons.notifications_active_rounded, 'Late work, and who to remind'),
   support('Contact support', Icons.support_agent_rounded, 'Help, or delete your account'),
 
   // For whoever runs the app.
@@ -55,6 +55,23 @@ enum AppPage {
         places => 'Places',
         helpDesk => 'Help desk',
         _ => label,
+      };
+
+  /// The outline of [icon], for a tab that is not open.
+  IconData get line => switch (this) {
+        home => Icons.home_outlined,
+        sales || leads => Icons.handshake_outlined,
+        quotations => Icons.description_outlined,
+        payments => Icons.account_balance_wallet_outlined,
+        attendance || leave => Icons.how_to_reg_outlined,
+        approvals => Icons.verified_outlined,
+        analytics => Icons.insert_chart_outlined_rounded,
+        tasks => Icons.task_alt_outlined,
+        calendar => Icons.calendar_month_outlined,
+        logins => Icons.manage_accounts_outlined,
+        places => Icons.storefront_outlined,
+        helpDesk => Icons.contact_support_outlined,
+        _ => icon,
       };
 
   /// What somebody must be allowed to do to see it in More.

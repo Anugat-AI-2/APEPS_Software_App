@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'blobs.dart';
 import 'components.dart';
 import 'sample_data.dart';
 import 'theme.dart';
@@ -51,17 +52,26 @@ class CompactPage extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(title, style: AppText.pageTitle),
-                Text(subtitle, style: AppText.meta),
+                const SizedBox(height: 3),
+                Row(children: [
+                  const Swash(),
+                  const SizedBox(width: 9),
+                  Flexible(child: Text(subtitle, style: AppText.meta)),
+                ]),
               ]),
             ),
             HelpPill(onPressed: onHelp),
           ]),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           ...children,
         ]),
         )),
         if (footer != null)
-          Positioned(left: 16, right: 16, bottom: pad.bottom + 6, child: footer!),
+          Positioned(
+              left: 16, right: 16, bottom: pad.bottom + 10,
+              child: Align(
+                  alignment: Alignment.centerRight,
+                  child: IntrinsicWidth(child: footer!))),
       ]),
     );
   }
@@ -73,12 +83,13 @@ class HelpPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton.icon(
         style: TextButton.styleFrom(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.wash,
           shape: const StadiumBorder(),
-          minimumSize: const Size(48, 42),
-          padding: const EdgeInsets.symmetric(horizontal: 14)),
+          minimumSize: const Size(48, 36),
+          textStyle: AppText.button.copyWith(fontSize: 13),
+          padding: const EdgeInsets.symmetric(horizontal: 12)),
         onPressed: onPressed,
-        icon: const Icon(Icons.help_outline_rounded, size: 19),
+        icon: const Icon(Icons.help_outline_rounded, size: 17),
         label: const Text('Help'));
 }
 
@@ -101,13 +112,13 @@ class RoundAction extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Column(children: [
                 Container(
-                  width: 50,
-                  height: 50,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: main ? AppColors.amber : AppColors.navy),
+                    color: main ? AppColors.marigold : AppColors.wash),
                   child: Icon(icon,
-                      size: 22, color: main ? AppColors.ink : Colors.white)),
+                      size: 20, color: AppColors.ink)),
                 const SizedBox(height: 6),
                 FittedBox(
                   fit: BoxFit.scaleDown,
@@ -129,14 +140,13 @@ class RowGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x0F14202F), blurRadius: 10, offset: Offset(0, 2)),
-          ]),
-        child: Material(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(cardRadius),
+          border: Border.all(color: AppColors.line),
+          boxShadow: cardShadow),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(cardRadius),
           clipBehavior: Clip.antiAlias,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final (i, child) in children.indexed) ...[
@@ -171,23 +181,26 @@ class CompactRow extends StatelessWidget {
   Widget build(BuildContext context) => InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 7, 10, 7),
+          padding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
           child: Row(children: [
             SizedBox(
-              width: 40,
+              width: 36,
               child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: leading)),
-            const SizedBox(width: 12),
+            const SizedBox(width: 11),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title,
-                    style: AppText.row.copyWith(
-                      color: struck ? AppColors.inkMuted : null,
-                      decoration: struck ? TextDecoration.lineThrough : null)),
-                Text(text, style: AppText.meta.copyWith(color: textColor)),
-              ]),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title,
+                      style: AppText.row.copyWith(
+                        color: struck ? AppColors.inkMuted : null,
+                        decoration: struck ? TextDecoration.lineThrough : null)),
+                  Text(text, style: AppText.meta.copyWith(color: textColor)),
+                ]),
+              ),
             ),
             if (trailing != null) ...[const SizedBox(width: 8), trailing!],
           ]),
@@ -205,13 +218,13 @@ class SmallButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilledButton(
         style: FilledButton.styleFrom(
-          backgroundColor: soft ? AppColors.wash : AppColors.navy,
+          backgroundColor: soft ? AppColors.wash : AppColors.black,
           foregroundColor: soft ? AppColors.ink : Colors.white,
-          minimumSize: const Size(62, 36),
-          padding: const EdgeInsets.symmetric(horizontal: 15),
+          minimumSize: const Size(54, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 13),
           tapTargetSize: MaterialTapTargetSize.padded,
           shape: const StadiumBorder(),
-          textStyle: AppText.button.copyWith(fontSize: 14)),
+          textStyle: AppText.button.copyWith(fontSize: 13)),
         onPressed: onPressed,
         child: Text(label));
 }
@@ -225,19 +238,19 @@ class GroupTitle extends StatelessWidget {
   final VoidCallback? onAction;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(left: 4, top: 8),
+        padding: const EdgeInsets.only(left: 4, top: 6),
         child: Row(children: [
           Flexible(
               flex: action == null ? 1 : 0,
               child: Text(text, style: AppText.section)),
-          if (count > 0) ...[const SizedBox(width: 7), CountBadge(count)],
-          const SizedBox(width: 8, height: 44),
+          if (count > 0) ...[const SizedBox(width: 6), CountBadge(count)],
+          const SizedBox(width: 8, height: 38),
           if (action != null) Expanded(
             child: Align(
               alignment: Alignment.centerRight,
               child: TextButton(
                 style: TextButton.styleFrom(
-                  foregroundColor: AppColors.blue,
+                  foregroundColor: AppColors.inkMuted,
                   minimumSize: const Size(48, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   textStyle: AppText.meta.copyWith(fontWeight: FontWeight.w600)),
@@ -257,6 +270,9 @@ class DoneCircle extends StatelessWidget {
     final model = SampleScope.of(context);
     return IconButton(
       tooltip: task.done ? 'Mark as not done' : 'Mark as done',
+      // In line with the ticks and arrows of the other rows.
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.only(right: 3),
       onPressed: () async {
         if (!await saved(context, model.toggleTask(task)) || !context.mounted) return;
         if (model.isLive) return showNote(context, 'Task finished');

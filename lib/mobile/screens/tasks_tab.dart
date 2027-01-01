@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
@@ -65,25 +66,25 @@ class _TasksTabState extends State<TasksTab> {
             Sieves.lets(t, _sieves, _picked)) t,
     ];
     return [
-      AppCard(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      BlobCard(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(
               left == 0
                   ? 'You have finished everything'
-                  : '$done of ${model.tasks.length} done',
-              style: AppText.row),
+                  : '${done} of ${model.tasks.length} done',
+              style: AppText.pageTitle.copyWith(color: Colors.white)),
           const SizedBox(height: 8),
           ProgressLine(
               value: share(done, model.tasks.length),
-              color: AppColors.green,
-              track: AppColors.wash),
+              color: Colors.white,
+              track: Colors.white24),
           const SizedBox(height: 7),
           Text(
               left == 0
                   ? 'New tasks will show up here.'
                   : 'Tap a circle when the work is done.',
-              style: AppText.meta),
+              style: AppText.meta.copyWith(color: Colors.white)),
         ]),
       ),
       if (model.tasks.isNotEmpty) ...[

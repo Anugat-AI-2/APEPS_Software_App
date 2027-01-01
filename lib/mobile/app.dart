@@ -162,7 +162,7 @@ class _AppShellState extends State<AppShell> {
             onTap: model.openTab,
             items: [
               for (final p in role.bar)
-                NavItem(p.icon, p.tab,
+                NavItem(p.icon, p.tab, line: p.line,
                     count: p == AppPage.tasks
                         ? model.openTasks
                         : model.waitingOn(p)),

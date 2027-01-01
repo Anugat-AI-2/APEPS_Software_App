@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
@@ -36,7 +37,14 @@ class _QuotationsTabState extends State<QuotationsTab> {
         Segments([for (final s in QuoteStatus.values) (s.label, by(s).length)],
             index: _show.index,
             onTap: (i) => setState(() => _show = QuoteStatus.values[i])),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
+        if (_show != QuoteStatus.asked && list.isNotEmpty) ...[
+          HeroCard(_show == QuoteStatus.ready ? 'Ready to share' : 'Shared with customers',
+              shortRupees(list.fold(0, (s, q) => s + q.total)),
+              icon: Icons.request_quote_outlined,
+              note: '${list.length} ${list.length == 1 ? 'quotation' : 'quotations'}'),
+          const SizedBox(height: 10),
+        ],
         if (list.isEmpty)
           const RowGroup(children: [
             CompactRow(
@@ -99,21 +107,16 @@ class _Totals extends StatelessWidget {
   final Quote q;
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        SumRow('Machines', rupees(q.subtotal)),
-        SumRow('GST ${percent(q.gst)}%', rupees(q.gstAmount)),
-        SumRow('TCS ${percent(q.tcs)}%', rupees(q.tcsAmount)),
-        const Divider(height: 16, color: AppColors.wash),
-        SumRow('Total', rupees(q.total), strong: true),
-        SumRow(
-            q.insurance == null
-                ? 'Insurance is in the price'
-                : 'Insurance, paid on top',
-            q.insurance == null ? '' : rupees(q.insurance!)),
-      ]),
-    );
+    return HeroCard('Total', rupees(q.total),
+        icon: Icons.request_quote_outlined,
+        note: q.insurance == null
+            ? 'Insurance is in the price'
+            : 'Insurance is paid on top: ${rupees(q.insurance!)}',
+        facts: [
+          (rupees(q.subtotal), 'machines'),
+          (rupees(q.gstAmount), 'GST ${percent(q.gst)}%'),
+          (rupees(q.tcsAmount), 'TCS ${percent(q.tcs)}%'),
+        ]);
   }
 }
 

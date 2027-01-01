@@ -328,7 +328,7 @@ class _LogVisitPageState extends State<LogVisitPage> {
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Row(children: [
-                      Icon(a.$1, size: 23, color: AppColors.navy),
+                      Icon(a.$1, size: 23, color: AppColors.black),
                       const SizedBox(width: 14),
                       Expanded(child: Text(a.$2, style: AppText.row)),
                       Icon(

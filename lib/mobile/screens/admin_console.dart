@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
@@ -288,16 +289,12 @@ class PlanPage extends StatelessWidget {
                 final changes = numOf((sub['billedPlan'] as Json?)?['people'] ?? plan['people']) !=
                     numOf(plan['people']);
                 return Parts([
-                  AppCard(
-                    child: Parts([
-                      Text('Plan for ${plan['people']} people', style: AppText.section),
-                      Text('${exactRupees(plan['monthlyFixed'])} each month', style: AppText.body),
-                      GoalRow('Logins taken', numOf(sub['used']), numOf(plan['people'])),
-                      if (changes)
-                        Text('You pay for it from ${plainDate(sub['nextCycleStart'])}.',
-                            style: AppText.meta),
-                    ]),
-                  ),
+                  HeroCard('Plan for ${plan['people']} people', exactRupees(plan['monthlyFixed']),
+                      note: changes
+                          ? 'each month, from ${plainDate(sub['nextCycleStart'])}'
+                          : 'each month',
+                      icon: Icons.receipt_long_outlined,
+                      goals: [('Logins taken', numOf(sub['used']), numOf(plan['people']))]),
                   const SizedBox(height: 10),
                   RowGroup(indent: 66, children: [
                     if (sub['canChangePlan'] == true)

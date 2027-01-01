@@ -93,7 +93,7 @@ extension LeadNeedAction on LeadNeed {
   }
 }
 
-/// The four selling stages: how far this customer has come.
+/// The four selling stages: how far this customer has come. For a dark card.
 class StepTrack extends StatelessWidget {
   const StepTrack(this.step, {super.key});
   final LeadStep step;
@@ -110,12 +110,12 @@ class StepTrack extends StatelessWidget {
     final done = s.index < step.index, now = s == step;
     Widget line(bool show, bool filled) => Expanded(
         child: Container(
-            height: 4,
+            height: 3,
             color: !show
                 ? Colors.transparent
                 : filled
-                    ? AppColors.navy
-                    : AppColors.line));
+                    ? AppColors.marigold
+                    : Colors.white30));
     return Column(children: [
       Row(children: [
         line(s.index > 0, done || now),
@@ -125,15 +125,15 @@ class StepTrack extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: done
-                ? AppColors.navy
+                ? AppColors.marigold
                 : now
-                    ? AppColors.amber
-                    : Colors.white,
+                    ? Colors.white
+                    : Colors.transparent,
             border: done || now
                 ? null
-                : Border.all(color: const Color(0xFFCBD3DE), width: 2)),
+                : Border.all(color: Colors.white54, width: 2)),
           child: done
-              ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+              ? const Icon(Icons.check_rounded, size: 16, color: AppColors.ink)
               : now
                   ? const Icon(Icons.circle, size: 9, color: AppColors.ink)
                   : null),
@@ -144,7 +144,7 @@ class StepTrack extends StatelessWidget {
         fit: BoxFit.scaleDown,
         child: Text(s.label,
             style: AppText.meta.copyWith(
-                color: now ? AppColors.ink : AppColors.inkMuted,
+                color: Colors.white,
                 fontWeight: now ? FontWeight.w700 : FontWeight.w500))),
     ]);
   }
@@ -161,34 +161,32 @@ class LeadRow extends StatelessWidget {
     return InkWell(
       onTap: () => openCustomer(context, lead),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 11, 12, 9),
+        padding: const EdgeInsets.fromLTRB(14, 9, 12, 7),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Monogram(lead.customer, size: 40),
-          const SizedBox(width: 12),
+          Monogram(lead.customer, size: 36),
+          const SizedBox(width: 11),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: Text(lead.customer, style: AppText.row)),
                 const SizedBox(width: 8),
-                Text(lead.value, style: AppText.row),
+                Text(lead.value, style: AppText.row.copyWith(fontWeight: FontWeight.w800)),
               ]),
-              Text('${lead.machine}, ${lead.place.split(',').first}',
+              Text(
+                  [lead.machine, lead.place.split(',').first, lead.contact]
+                      .where((x) => x.isNotEmpty).join(' · '),
                   style: AppText.meta),
+              if (need == LeadNeed.nothing) const SizedBox(height: 4),
               Row(children: [
+                _MiniSteps(lead.step),
+                const SizedBox(width: 4),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 6),
-                      _MiniSteps(lead.step),
-                      const SizedBox(height: 5),
-                      Text(lead.next,
-                          style: AppText.meta.copyWith(
-                              color: need == LeadNeed.redoVisit
-                                  ? AppColors.red
-                                  : AppColors.ink)),
-                    ]),
-                ),
+                  child: Text(lead.next,
+                      style: AppText.meta.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: need == LeadNeed.redoVisit
+                              ? AppColors.red
+                              : AppColors.ink))),
                 if (need != LeadNeed.nothing) ...[
                   const SizedBox(width: 10),
                   SmallButton(need.shortLabel,
@@ -210,15 +208,15 @@ class _MiniSteps extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
         label: 'Step ${step.index + 1} of ${LeadStep.values.length}: ${step.label}',
-        child: Row(children: [
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (final s in LeadStep.values)
             Container(
-              width: 24,
-              height: 5,
-              margin: const EdgeInsets.only(right: 4),
+              width: 10,
+              height: 4,
+              margin: const EdgeInsets.only(right: 3),
               decoration: BoxDecoration(
                 color: s.index < step.index
-                    ? AppColors.navy
+                    ? AppColors.black
                     : s == step
                         ? AppColors.amber
                         : AppColors.line,
@@ -241,19 +239,16 @@ class ChoicePill extends StatelessWidget {
         button: true,
         selected: selected,
         child: Material(
-          color: selected ? AppColors.navy : Colors.white,
-          shape: StadiumBorder(
-              side: BorderSide(
-                  color: selected ? AppColors.navy : AppColors.line,
-                  width: 1.5)),
+          color: selected ? AppColors.black : AppColors.wash,
+          shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: const BoxConstraints(minHeight: 34),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
@@ -261,9 +256,10 @@ class ChoicePill extends StatelessWidget {
                     Flexible(
                       child: Text(label,
                           style: AppText.button.copyWith(
+                              fontSize: 13.5,
                               color: selected ? Colors.white : AppColors.ink))),
                     if (opens)
-                      Icon(Icons.expand_more_rounded, size: 20,
+                      Icon(Icons.expand_more_rounded, size: 18,
                           color: selected ? Colors.white : AppColors.inkMuted),
                   ]),
                 ),
@@ -493,7 +489,7 @@ class CountStep extends StatelessWidget {
         IconButton(
             tooltip: 'Add $name',
             onPressed: () => onChanged(count + 1),
-            icon: const Icon(Icons.add_circle_rounded, color: AppColors.navy)),
+            icon: const Icon(Icons.add_circle_rounded, color: AppColors.black)),
       ]);
 }
 
@@ -596,7 +592,7 @@ class EventRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final lead = event.lead;
     Widget mark(IconData icon, Color color) => Padding(
-        padding: const EdgeInsets.all(11), child: Icon(icon, size: 24, color: color));
+        padding: const EdgeInsets.all(5), child: Icon(icon, size: 22, color: color));
     return CompactRow(
       leading: TimeLabel(event.minutes),
       title: event.title,

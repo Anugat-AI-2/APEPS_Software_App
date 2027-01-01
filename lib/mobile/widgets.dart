@@ -19,10 +19,13 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18), boxShadow: cardShadow),
-        child: Material(
           color: color,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(cardRadius),
+          border: Border.all(color: AppColors.line),
+          boxShadow: cardShadow),
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(cardRadius),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
@@ -53,10 +56,10 @@ extension ToneColors on Tone {
       };
   Color get fg => switch (this) {
         Tone.amber => AppColors.amberText,
-        Tone.blue => const Color(0xFF12558F),
+        Tone.blue => const Color(0xFF2745B8),
         Tone.green => AppColors.green,
         Tone.red => AppColors.red,
-        Tone.grey => AppColors.inkSoft,
+        Tone.grey => AppColors.ink,
       };
 }
 
@@ -94,7 +97,7 @@ class IconTile extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           color: tone.bg, borderRadius: BorderRadius.circular(size * .32)),
-        child: Icon(icon, size: size * .52, color: tone.fg),
+        child: Icon(icon, size: size * .5, color: tone.fg),
       );
 }
 
@@ -115,21 +118,21 @@ class SectionTitle extends StatelessWidget {
       );
 }
 
-/// The amber "this many wait on you" mark.
+/// The black "this many wait on you" mark.
 class CountBadge extends StatelessWidget {
   const CountBadge(this.count, {super.key});
   final int count;
   @override
   Widget build(BuildContext context) => Container(
-        constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-        padding: const EdgeInsets.symmetric(horizontal: 6),
+        constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
+        padding: const EdgeInsets.symmetric(horizontal: 5),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: AppColors.amber, borderRadius: BorderRadius.circular(99)),
+          color: AppColors.black, borderRadius: BorderRadius.circular(99)),
         child: Text('$count',
             textScaler: TextScaler.noScaling,
             style: AppText.meta.copyWith(
-                color: AppColors.ink, fontWeight: FontWeight.w700, height: 1)),
+                color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, height: 1)),
       );
 }
 
@@ -147,7 +150,7 @@ class ProgressLine extends StatelessWidget {
         borderRadius: BorderRadius.circular(99),
         child: LinearProgressIndicator(
           value: value.clamp(0, 1).toDouble(),
-          minHeight: 8,
+          minHeight: 6,
           color: color,
           backgroundColor: track),
       );
@@ -212,4 +215,14 @@ void showNote(BuildContext context, String text,
           ? null
           : SnackBarAction(label: action, onPressed: onAction!),
     ));
+}
+
+/// The small name over a number or a fact.
+class Overline extends StatelessWidget {
+  const Overline(this.text, {super.key, this.color});
+  final String text;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => Text(text,
+      style: AppText.over.copyWith(color: color));
 }

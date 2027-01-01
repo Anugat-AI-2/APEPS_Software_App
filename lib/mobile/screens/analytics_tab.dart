@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
@@ -41,12 +42,13 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
               index: _period, onTap: (i) => setState(() => _period = i)),
           const SizedBox(height: 12),
         ],
-        AppCard(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        BlobCard(
+          padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(periods.length > 1 ? 'Orders won' : 'Orders won so far',
-                style: AppText.meta),
-            Text('₹${p.wonCr.toStringAsFixed(p.wonCr < 1 ? 2 : 1)} Cr', style: AppText.display),
+            Overline(periods.length > 1 ? 'Orders won' : 'Orders won so far',
+                color: Colors.white),
+            Text('₹${p.wonCr.toStringAsFixed(p.wonCr < 1 ? 2 : 1)} Cr',
+                style: AppText.display.copyWith(color: Colors.white)),
             const SizedBox(height: 10),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _small('${p.winRate}%', 'of leads won'),
@@ -56,23 +58,22 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
           ]),
         ),
         const GroupTitle('How far leads get'),
-        _bars([
+        _bars(context, [
           for (final (i, name) in names.indexed)
             (name, '${p.leadsAtStage[i]}', share(p.leadsAtStage[i], leads),
-                i == 0 ? null
-                    : '${(share(p.leadsAtStage[i], leads) * 100).round()}% of all leads'),
+                '${(share(p.leadsAtStage[i], leads) * 100).round()}%'),
         ]),
         const GroupTitle('Won by dealership'),
-        _bars(open: _dealership, [
+        _bars(context, open: _dealership, [
           for (final (name, won, orders, open, value) in p.places)
             (name, '₹${won.toStringAsFixed(won < 1 ? 2 : 1)} Cr', share(won, most),
-                '$orders orders. $open open leads worth ₹$value Cr'),
+                '$orders ${orders == 1 ? 'order' : 'orders'} · $open open · ₹$value Cr'),
         ]),
         const GroupTitle('How interested open leads are'),
-        _bars([
+        _bars(context, [
           for (final (i, name) in const ['Hot', 'Warm', 'Cold'].indexed)
             (name, '${p.heat[i]}', share(p.heat[i], heat),
-                '${(share(p.heat[i], heat) * 100).round()}% of open leads'),
+                '${(share(p.heat[i], heat) * 100).round()}%'),
         ]),
         const GroupTitle('Sales Managers'),
         RowGroup(indent: 66, children: [
@@ -123,14 +124,15 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
 
   Widget _small(String value, String name) => Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(value, style: AppText.section),
-          Text(name, style: AppText.meta),
+          Text(value, style: AppText.section.copyWith(color: Colors.white)),
+          Text(name, style: AppText.meta.copyWith(color: Colors.white)),
         ]),
       );
 
   /// One measure, one colour: longer is more.
-  Widget _bars(List<(String, String, double, String?)> rows, {ValueChanged<String>? open}) => AppCard(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+  Widget _bars(BuildContext context, List<(String, String, double, String?)> rows,
+          {ValueChanged<String>? open}) => AppCard(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final (name, value, part, note) in rows)
             InkWell(
@@ -140,25 +142,24 @@ class _AnalyticsTabState extends State<AnalyticsTab> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Expanded(child: Text(name, style: AppText.row)),
+                  if (note != null && note.endsWith('%')) Text(note, style: AppText.meta),
+                  const SizedBox(width: 10),
                   Text(value, style: AppText.row),
                   if (open != null)
                     const Icon(Icons.chevron_right_rounded, size: 20, color: AppColors.inkMuted),
                 ]),
+                if (note != null && !note.endsWith('%')) Text(note, style: AppText.meta),
                 const SizedBox(height: 5),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: FractionallySizedBox(
                     widthFactor: part.clamp(0, 1).toDouble(),
                     child: Container(
-                      height: 10,
-                      decoration: const BoxDecoration(
-                        color: AppColors.blue,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: Hue.of(context).main,
                         borderRadius:
-                            BorderRadius.horizontal(right: Radius.circular(4)))))),
-                if (note != null) ...[
-                  const SizedBox(height: 4),
-                  Text(note, style: AppText.meta),
-                ],
+                            const BorderRadius.horizontal(right: Radius.circular(4)))))),
               ]),
             )),
         ]),

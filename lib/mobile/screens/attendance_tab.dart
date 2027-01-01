@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
@@ -126,19 +127,24 @@ class _AttendanceTabState extends State<AttendanceTab> {
                 showNote(context, n == 1 ? '1 mark saved' : '$n marks saved');
               }),
       children: [
-        AppCard(
+        BlobCard(
           padding: const EdgeInsets.fromLTRB(6, 4, 6, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               IconButton(
                   tooltip: 'Day before',
+                  color: Colors.white,
+                  disabledColor: Colors.white38,
                   onPressed: _ago >= 30 ? null : () => _move(1),
                   icon: const Icon(Icons.chevron_left_rounded)),
               Expanded(
                   child: Text(longDate(day),
-                      textAlign: TextAlign.center, style: AppText.title)),
+                      textAlign: TextAlign.center,
+                      style: AppText.title.copyWith(color: Colors.white))),
               IconButton(
                   tooltip: 'Day after',
+                  color: Colors.white,
+                  disabledColor: Colors.white38,
                   onPressed: _ago == 0 ? null : () => _move(-1),
                   icon: const Icon(Icons.chevron_right_rounded)),
             ]),
@@ -146,17 +152,25 @@ class _AttendanceTabState extends State<AttendanceTab> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (off)
-                  const Text('Sunday is the weekly off. There is nothing to mark.',
-                      textAlign: TextAlign.center, style: AppText.body)
+                  Text('Sunday is the weekly off. There is nothing to mark.',
+                      textAlign: TextAlign.center,
+                      style: AppText.body.copyWith(color: Colors.white))
                 else ...[
-                  ProgressLine(value: share(marked, staff.length), color: AppColors.green),
-                  const SizedBox(height: 6),
-                  Text('$marked of ${staff.length} marked', style: AppText.meta),
+                  Text.rich(TextSpan(
+                      text: '$marked of ${staff.length}',
+                      style: AppText.display.copyWith(color: Colors.white),
+                      children: [
+                        TextSpan(text: ' marked',
+                            style: AppText.title.copyWith(color: Colors.white)),
+                      ])),
+                  const SizedBox(height: 8),
+                  ProgressLine(value: share(marked, staff.length),
+                      color: AppColors.marigold, track: Colors.white30),
                   if (left.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     FilledButton.icon(
                         style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.amber,
+                            backgroundColor: AppColors.marigold,
                             foregroundColor: AppColors.ink),
                         onPressed: () => setState(() {
                               for (final s in left) {

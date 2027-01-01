@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../dates.dart';
@@ -68,8 +69,8 @@ class _CalendarTabState extends State<CalendarTab> {
             index: _view, onTap: (i) => setState(() => _view = i)),
         const SizedBox(height: 10),
         if (_view == 1) ..._wholeMonth(model) else ...[
-        AppCard(
-          padding: const EdgeInsets.all(5),
+        BlobCard(
+          padding: const EdgeInsets.all(6),
           child: Row(children: [
             for (var i = 0; i < 7; i++)
               Expanded(
@@ -206,7 +207,7 @@ class _DayButton extends StatelessWidget {
         excludeSemantics: true,
         onTap: onTap,
         child: Material(
-          color: selected ? AppColors.navy : Colors.transparent,
+          color: selected ? Colors.white : Colors.transparent,
           borderRadius: BorderRadius.circular(15),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -218,18 +219,18 @@ class _DayButton extends StatelessWidget {
                 child: Column(children: [
                   Text(shortDay(day),
                       style: AppText.meta.copyWith(
-                          color: selected ? const Color(0xFFC7D3E0) : null)),
+                          color: selected ? AppColors.inkSoft : Colors.white)),
                   const SizedBox(height: 2),
                   Text('${day.day}',
                       style: AppText.section.copyWith(
-                          color: selected ? Colors.white : null)),
+                          color: selected ? AppColors.ink : Colors.white)),
                   const SizedBox(height: 5),
                   Container(
                     width: 6,
                     height: 6,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: busy ? AppColors.amber : Colors.transparent)),
+                      color: busy ? AppColors.marigold : Colors.transparent)),
                 ]),
               ),
             ),

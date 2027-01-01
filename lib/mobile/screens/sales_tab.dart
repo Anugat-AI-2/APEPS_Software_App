@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../kit.dart';
@@ -147,27 +148,27 @@ class _Pipeline extends StatelessWidget {
   const _Pipeline(this.leads);
   final List<Lead> leads;
   static const _colors = {
-    LeadStep.intro: AppColors.amber,
-    LeadStep.price: AppColors.blue,
-    LeadStep.finance: Color(0xFF1FA06A),
+    LeadStep.intro: AppColors.marigold,
+    LeadStep.price: AppColors.sky,
+    LeadStep.finance: Color(0xFF7EDCB0),
   };
   @override
   Widget build(BuildContext context) {
     int lakh(LeadStep s) =>
         leads.where((l) => l.step == s).fold(0, (sum, l) => sum + l.lakh);
     final total = leads.fold(0, (sum, l) => sum + l.lakh);
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+    return BlobCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('Total value', style: AppText.meta),
-        Text(_money(total), style: AppText.display),
+        const Overline('Total value', color: Colors.white),
+        Text(_money(total), style: AppText.display.copyWith(color: Colors.white)),
         const SizedBox(height: 10),
         Row(children: [
           for (final e in _colors.entries)
             Expanded(
               flex: lakh(e.key),
               child: Container(
-                height: 8,
+                height: 6,
                 margin: const EdgeInsets.only(right: 3),
                 decoration: BoxDecoration(
                     color: e.value, borderRadius: BorderRadius.circular(9)))),
@@ -183,9 +184,9 @@ class _Pipeline extends StatelessWidget {
                   Row(children: [
                     Icon(Icons.circle, size: 9, color: e.value),
                     const SizedBox(width: 5),
-                    Text(e.key.label, style: AppText.meta),
+                    Text(e.key.label, style: AppText.meta.copyWith(color: Colors.white)),
                   ]),
-                  Text(_money(lakh(e.key)), style: AppText.row),
+                  Text(_money(lakh(e.key)), style: AppText.row.copyWith(color: Colors.white)),
                 ]),
               ),
             ),

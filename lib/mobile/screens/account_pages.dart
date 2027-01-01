@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../accounts.dart';
 import '../compact.dart';
 import '../components.dart';
@@ -117,16 +118,17 @@ class _SignInPageState extends State<SignInPage> {
                 padding: const EdgeInsets.all(24),
                 child: AutofillGroup(
                   child: Parts([
-                    Align(
-                        alignment: Alignment.centerLeft,
-                        child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: Image.asset('assets/icon.png', height: 60, semanticLabel: 'APEPS'))),
-                    const SizedBox(height: 22),
-                    Text(title, style: AppText.display),
-                    const SizedBox(height: 6),
-                    Text(text, style: AppText.body.copyWith(fontSize: 17)),
-                    const SizedBox(height: 24),
+                    HeroCard('', '',
+                        below: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: Image.asset('assets/icon.png', height: 56, semanticLabel: 'APEPS')),
+                          const SizedBox(height: 44),
+                          Text(title, style: AppText.display.copyWith(color: Colors.white)),
+                          const SizedBox(height: 4),
+                          Text(text, style: AppText.body.copyWith(color: Colors.white)),
+                        ])),
+                    const SizedBox(height: 20),
                     if (_good case final good?)
                       Notice(Icons.check_circle_outline_rounded, good, tone: Tone.green),
                     if (_wrong case final wrong?)
@@ -209,7 +211,7 @@ class WaitingForRolePage extends StatelessWidget {
                 child: Center(
                   child: SingleChildScrollView(
                     child: Parts([
-                      const Icon(Icons.hourglass_top_rounded, size: 72, color: AppColors.amber),
+                      const Center(child: AnugatStar(size: 96, color: AppColors.marigold)),
                       const SizedBox(height: 24),
                       Text('Hello, ${model.person.split(' ').first}',
                           style: AppText.display, textAlign: TextAlign.center),
@@ -264,28 +266,26 @@ class ProfilePage extends StatelessWidget {
           builder: (context, me) {
             final jobs = rowsOf(me['memberships']);
             return Parts([
-              const SizedBox(height: 6),
-              Center(
-                child: Semantics(
-                  button: true,
-                  label: 'Change picture',
-                  child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => _changePicture(context),
-                      child: RoleAvatar(model.role, size: 92)),
-                ),
-              ),
-              Center(
-                  child: TextButton(
-                      onPressed: () => _changePicture(context), child: const Text('Change picture'))),
-              const SizedBox(height: 12),
-              Text('${me['name']}', style: AppText.pageTitle, textAlign: TextAlign.center),
-              Text([
-                for (final j in jobs) '${j['roleLabel']}',
-                if (jobs.isEmpty) roleName('${me['role']}'),
-              ].toSet().join(', '), style: AppText.body, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              FactCard([
+              HeroCard('', '${me['name']}',
+                  leading: Semantics(
+                      button: true,
+                      label: 'Change picture',
+                      child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => _changePicture(context),
+                          child: RoleAvatar(model.role, size: 64))),
+                  note: [
+                    for (final j in jobs) '${j['roleLabel']}',
+                    if (jobs.isEmpty) roleName('${me['role']}'),
+                  ].toSet().join(', ')),
+              Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                      onPressed: () => _changePicture(context),
+                      icon: const Icon(Icons.face_rounded, size: 18),
+                      label: const Text('Change picture'))),
+              const SizedBox(height: 4),
+              FactGrid([
                 ('Employee ID', textOf(me['employeeId'])),
                 ('Works at', {for (final j in jobs) if (j['unitName'] != null) '${j['unitName']}'}.join(', ')),
                 ('Place', textOf(me['location'])),

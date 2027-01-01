@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../blobs.dart';
 import '../compact.dart';
 import '../components.dart';
 import '../job_widgets.dart';
@@ -118,35 +119,21 @@ class _SalesNumbersPageState extends State<SalesNumbersPage> {
     final heat = d['temperature'] as Json, from = d['bySource'] as Json;
     final sold = rowsOf(d['soldByMonth']), models = rowsOf(d['topModels']);
     final people = rowsOf(d['byEmployee']), lost = rowsOf(d['unconvertedReasons']);
-    Widget small(String value, String name) => Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(value, style: AppText.section),
-            Text(name, style: AppText.meta),
-          ]),
-        );
     if (numOf(t['totalLeads']) == 0) {
       return const Nothing('No leads here yet', 'Numbers show up with the first lead',
           icon: Icons.bar_chart_rounded);
     }
     return Parts([
-      AppCard(
-        child: Parts([
-          const Text('Orders won', style: AppText.meta),
-          Text('₹${numOf(v['wonCr'])} Cr', style: AppText.display),
-          const SizedBox(height: 10),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            small('${t['closedWon']}', 'won'),
-            small('${t['closedLost']}', 'lost'),
-            small('${numOf(won['overallRatePct'])}%', 'of leads won'),
-          ]),
-          const SizedBox(height: 10),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            small('${t['openLeads']}', 'open leads'),
-            small('₹${numOf(v['openCr'])} Cr', 'open value'),
-            small('${t['totalVisits']}', 'visits'),
-          ]),
-        ]),
-      ),
+      HeroCard('Orders won', '₹${numOf(v['wonCr'])} Cr', icon: Icons.emoji_events_outlined, facts: [
+        ('${t['closedWon']}', 'won'),
+        ('${t['closedLost']}', 'lost'),
+        ('${numOf(won['overallRatePct'])}%', 'of leads won'),
+      ]),
+      const SizedBox(height: 8),
+      HeroCard('Still open', '₹${numOf(v['openCr'])} Cr', tone: 1, facts: [
+        ('${t['openLeads']}', 'open leads'),
+        ('${t['totalVisits']}', 'visits'),
+      ]),
       if (numOf(v['staleLeads']) > 0) ...[
         const SizedBox(height: 10),
         Notice(Icons.hourglass_bottom_rounded,
@@ -289,7 +276,17 @@ class _CheckedVisitsPageState extends State<CheckedVisitsPage> {
                   .toList();
               return found.isEmpty
                   ? const Nothing('No visits here', 'Visits show up once they are checked')
-                  : RowGroup(indent: 66, children: [
+                  : Parts([
+                      if (_query.isEmpty) ...[
+                        HeroCard('Checked', '${all.length}', icon: Icons.fact_check_outlined, facts: [
+                          ('${all.where((v) => v['${desk}VerificationStatus'] == 'approved').length}',
+                              'approved'),
+                          ('${all.where((v) => v['${desk}VerificationStatus'] != 'approved').length}',
+                              'sent back'),
+                        ]),
+                        const SizedBox(height: 10),
+                      ],
+                      RowGroup(indent: 66, children: [
                       for (final v in found)
                         if ('${v['${desk}VerificationStatus']}' == 'approved' case final yes)
                           LinkRow(yes ? Icons.check_rounded : Icons.undo_rounded, '${v['customerName']}',
@@ -297,6 +294,7 @@ class _CheckedVisitsPageState extends State<CheckedVisitsPage> {
                               '${yes ? '' : ', sent back'}',
                               tone: yes ? Tone.green : Tone.amber,
                               onTap: () => open(context, _CheckedVisit(v))),
+                      ]),
                     ]);
             }),
       ],
@@ -385,19 +383,16 @@ class SalesStepsPage extends StatelessWidget {
               builder: (context, steps) => steps.isEmpty
                   ? const Nothing('No steps yet', 'They are set up with your company')
                   : Parts([
-                      RowGroup(indent: 66, children: [
-                        for (final (i, s) in steps.indexed)
-                          CompactRow(
-                              leading: IconTile(
-                                  const [Icons.looks_one_rounded, Icons.looks_two_rounded,
-                                    Icons.looks_3_rounded, Icons.looks_4_rounded][i.clamp(0, 3)],
-                                  tone: i == 3 ? Tone.green : Tone.blue, size: 40),
-                              title: '${s['label']}',
-                              text: _who[i.clamp(0, 3)],
-                              trailing: Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: Text('${s['weightPct']}%', style: AppText.row))),
-                      ]),
+                      for (final (i, s) in steps.indexed) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        HeroCard('Step ${i + 1}', '${s['label']}',
+                            tone: const [0, 1, 4, 3][i.clamp(0, 3)],
+                            note: _who[i.clamp(0, 3)],
+                            leading: CircleAvatar(
+                                radius: 27,
+                                backgroundColor: Colors.white,
+                                child: Text('${s['weightPct']}%', style: AppText.title))),
+                      ],
                       if (SampleScope.of(context).may('sales.manage_workflow')) ...[
                         const SizedBox(height: 12),
                         QuietButton('Change names or percent', () => open(context, _EditSteps(steps))),
@@ -511,6 +506,12 @@ class RemindersPage extends StatelessWidget {
                       !dayOf(t['deadlineDate']).isAfter(SampleModel.inDays(1)))
                   .toList();
               return Parts([
+                if (open_.isNotEmpty)
+                  HeroCard('Late', '${late_.length}', icon: Icons.notifications_active_outlined, facts: [
+                    ('${{for (final t in late_) t['assigneeName']}.length}', 'people late'),
+                    ('${soon.length}', 'due soon'),
+                    ('${open_.length}', 'open in all'),
+                  ]),
                 GroupTitle('Late', count: late_.length),
                 if (late_.isEmpty)
                   const Nothing('Nothing is late', 'Late work shows up here', icon: Icons.check_rounded),

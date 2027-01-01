@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'blobs.dart';
 import 'compact.dart';
 import 'components.dart';
 import 'dates.dart';
@@ -113,14 +114,14 @@ class WorkRow extends StatelessWidget {
     return CompactRow(
       leading: item.icon == null
           ? Monogram(item.title, size: 40)
-          : IconTile(item.icon!, size: 40, tone: item.late ? Tone.red : Tone.blue),
+          : IconTile(item.icon!, size: 40, tone: item.late ? Tone.red : Tone.grey),
       title: item.title,
       text: result ?? item.text,
       textColor: item.late && result == null ? AppColors.red : null,
       onTap: result == null ? () => showWork(context, item) : null,
       trailing: result != null
           ? const Padding(
-              padding: EdgeInsets.all(11),
+              padding: EdgeInsets.all(5),
               child: Icon(Icons.check_circle_rounded, color: AppColors.green))
           : SmallButton(item.button,
               soft: true, onPressed: () => showWork(context, item)));
@@ -181,6 +182,19 @@ class _WorkPageState extends State<WorkPage> {
       subtitle: waiting.isEmpty ? 'Nothing is waiting' : '${waiting.length} waiting for you',
       onHelp: widget.onHelp,
       children: [
+        if (waiting.isNotEmpty)
+          HeroCard('Waiting for you', '${waiting.length}',
+              icon: page.icon,
+              part: share(done.length, items.length),
+              facts: [
+                (
+                  '${waiting.where((w) => w.late).length}',
+                  'late',
+                ),
+                ('${{for (final w in waiting) w.kind}.length}', 'kinds of work'),
+                ('${done.length}', 'done today'),
+              ]),
+        if (waiting.isNotEmpty) const SizedBox(height: 10),
         if (waiting.length > 5 || _query.isNotEmpty) ...[
           SearchField(hint: 'Find a person or customer',
               onChanged: (q) => setState(() => _query = q)),
@@ -234,40 +248,86 @@ class StatRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IntrinsicHeight(
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (final (i, s) in stats.indexed) ...[
-            if (i > 0) const SizedBox(width: 10),
-            Expanded(child: _tile(context, s)),
+          Expanded(child: _hero(context, stats.first)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, s) in stats.skip(1).indexed) ...[
+                if (i > 0) const SizedBox(height: 10),
+                Expanded(child: _tile(context, s, i == 0 ? 1 : 3)),
+              ],
+            ]),
+          ),
+        ]),
+      );
+
+  /// The number that matters most, in the colour of the role.
+  Widget _hero(BuildContext context, Stat s) => BlobCard(
+        onTap: () => openPage(context, s.page),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Overline(s.name, color: Colors.white)),
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+              child: Icon(s.page.icon, size: 16, color: AppColors.ink)),
+          ]),
+          const Spacer(),
+          _fit(Text.rich(TextSpan(
+              text: s.value,
+              style: AppText.display.copyWith(color: Colors.white, fontSize: 36),
+              children: [
+                TextSpan(
+                    text: _after(s), style: AppText.title.copyWith(color: Colors.white)),
+              ]))),
+          Text(s.note, style: AppText.meta.copyWith(color: Colors.white)),
+          if (_hasGoal(s)) ...[
+            const SizedBox(height: 9),
+            _line(s, AppColors.marigold, Colors.white30),
           ],
         ]),
       );
 
-  Widget _tile(BuildContext context, Stat s) => RowGroup(children: [
-        InkWell(
-          onTap: () => openPage(context, s.page),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _fit(Text(s.name, style: AppText.meta)),
-              _fit(Text.rich(TextSpan(
-                  text: s.value,
-                  style: AppText.pageTitle,
-                  children: [TextSpan(text: s.after, style: AppText.meta)]))),
+  Widget _tile(BuildContext context, Stat s, int tone) {
+    final ink = BlobCard.ink(tone);
+    return BlobCard(
+      tone: tone,
+      padding: const EdgeInsets.fromLTRB(14, 9, 14, 11),
+      onTap: () => openPage(context, s.page),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Overline(s.name, color: ink),
+            _fit(Text.rich(TextSpan(
+                text: s.value,
+                style: AppText.pageTitle.copyWith(fontSize: 23, color: ink),
+                children: [
+                  TextSpan(
+                      text: '${_after(s)}  ${s.note}',
+                      style: AppText.meta.copyWith(letterSpacing: 0, color: ink)),
+                ]))),
+            if (_hasGoal(s)) ...[
               const SizedBox(height: 5),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: LinearProgressIndicator(
-                    value: s.part.clamp(0, 1).toDouble(),
-                    minHeight: 5,
-                    color: s.color,
-                    backgroundColor: AppColors.wash)),
-              const SizedBox(height: 6),
-              _fit(Text(s.note,
-                  style: AppText.meta.copyWith(
-                      fontSize: 12, color: s.warn ? AppColors.red : null))),
-            ]),
-          ),
-        ),
-      ]);
+              _line(s, ink, ink.withValues(alpha: .18)),
+            ],
+          ]),
+    );
+  }
+
+  static String _after(Stat s) =>
+      s.after.isEmpty || s.after.startsWith(' ') ? s.after : ' ${s.after}';
+
+  /// A bar only means something next to a goal.
+  bool _hasGoal(Stat s) => s.after.contains('/') || (s.part > 0 && s.part < 1);
+
+  Widget _line(Stat s, Color color, Color track) => ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: LinearProgressIndicator(
+          value: s.part.clamp(0, 1).toDouble(),
+          minHeight: 5,
+          color: color,
+          backgroundColor: track));
 
   Widget _fit(Widget child) => FittedBox(fit: BoxFit.scaleDown, child: child);
 }
@@ -286,8 +346,8 @@ class FactGroup extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
               child: Row(children: [
                 group.icon == null
-                    ? Monogram(f.name, size: 40)
-                    : IconTile(group.icon!, size: 40),
+                    ? Monogram(f.name, size: 36)
+                    : IconTile(group.icon!, tone: Tone.grey, size: 36),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -479,12 +539,12 @@ class ViewAsStrip extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 10),
         child: Material(
           color: AppColors.amberSoft,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => showViewAs(context),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
+              padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
               child: Row(children: [
                 Expanded(
                   child: Text(
