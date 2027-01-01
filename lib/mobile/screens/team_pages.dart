@@ -385,6 +385,12 @@ class _SameTargetState extends State<_SameTarget> {
   }
 }
 
+/// The server refuses new people to a GM for now.
+ApiProblem noPeopleYet(ApiProblem e) => e.status != 403
+    ? e
+    : const ApiProblem('The server does not let you add people yet. '
+        'Ask the administrator or the CEO to add them.', 403);
+
 /// The GM can add people to their own sales team.
 class _AddSeller extends StatefulWidget {
   const _AddSeller();
@@ -425,10 +431,7 @@ class _AddSellerState extends State<_AddSeller> {
                           'role': _desk ? 'sales_executive' : 'sales_manager',
                         });
                       } on ApiProblem catch (e) {
-                        // The server refuses this to a GM for now.
-                        throw e.status != 403 ? e : const ApiProblem(
-                            'The server does not let you add people yet. '
-                            'Ask the administrator or the CEO to add them.', 403);
+                        throw noPeopleYet(e);
                       }
                     })),
       ],
@@ -1026,6 +1029,16 @@ const _paperSteps = {
   'invoice_done': 'Invoice made', 'completed': 'All done',
 };
 
+/// Papers done and the money matched, or the deal won already.
+bool _ticketDone(Json t) =>
+    t['closed_at'] != null ||
+    t['paperwork_status'] == 'completed' &&
+        (t['payment_status'] == 'reconciled' || t['lead_status'] == 'closed_won');
+
+String _ticketText(Json t) => t['paperwork_status'] == 'completed' && !_ticketDone(t)
+    ? t['payment_status'] == 'pending' ? 'Waiting for the payment' : 'Payment to match'
+    : _paperSteps[t['paperwork_status']]!;
+
 class _PaperworkPageState extends State<PaperworkPage> {
   int _part = 0;
   @override
@@ -1035,11 +1048,11 @@ class _PaperworkPageState extends State<PaperworkPage> {
         onHelp: widget.onHelp,
         children: [
           Loaded(
-              load: (s) async => rowsOf(await s.get('/sales/finance/tickets')),
+              load: (s) async => rowsOf(await s.get('/sales/finance/tickets?includeClosed=true')),
               builder: (context, all) {
                 final parts = [
-                  all.where((t) => t['paperwork_status'] != 'completed').toList(),
-                  all.where((t) => t['paperwork_status'] == 'completed').toList(),
+                  all.where((t) => !_ticketDone(t)).toList(),
+                  all.where(_ticketDone).toList(),
                 ];
                 return Parts([
                   Segments([('To do', parts[0].length), ('Done', parts[1].length)],
@@ -1051,8 +1064,8 @@ class _PaperworkPageState extends State<PaperworkPage> {
                     RowGroup(indent: 66, children: [
                       for (final t in parts[_part])
                         LinkRow(Icons.receipt_long_outlined, '${t['customer_name']}',
-                            '${_paperSteps[t['paperwork_status']]}, ${shortRupees(numOf(t['deal_value']))}',
-                            tone: t['paperwork_status'] == 'completed' ? Tone.green : Tone.amber,
+                            '${_ticketText(t)}, ${shortRupees(numOf(t['deal_value']))}',
+                            tone: _ticketDone(t) ? Tone.green : Tone.amber,
                             onTap: () => open(context, _TicketPage(t))),
                     ]),
                 ]);
@@ -1071,12 +1084,47 @@ class _TicketPage extends StatefulWidget {
 class _TicketPageState extends State<_TicketPage> {
   late final _number = TextEditingController(text: textOf(widget.ticket['registration_number']));
   late final _invoice = TextEditingController(text: textOf(widget.ticket['invoice_number']));
+  late final _bank = TextEditingController(text: textOf(widget.ticket['bank_reference_number']));
+
+  /// Saved just now. Saving it twice changes nothing on the server.
+  bool _hasAdvance = false;
 
   @override
   void dispose() {
     _number.dispose();
     _invoice.dispose();
+    _bank.dispose();
     super.dispose();
+  }
+
+  /// The payment first, then the match, as the website does. A match that
+  /// fails leaves the payment saved and is offered again.
+  Future<void> _pay(Json t) async {
+    var matched = true;
+    final name = '${t['customer_name']}', at = '/sales/finance/tickets/${t['id']}';
+    final ok = await send(context, close: true, (s) async {
+      await s.post('$at/payment', {'bankReferenceNumber': _bank.text.trim()});
+      try {
+        await s.post('$at/reconcile', const {});
+      } on ApiProblem {
+        matched = false;
+      }
+    });
+    if (ok && mounted) {
+      showNote(context, matched ? '$name: paid and matched' : '$name: payment saved, match it next');
+    }
+  }
+
+  Future<void> _advance(Json t) async {
+    if (await sure(context, 'Is everything here?',
+            'The purchase order, the advance and the bank papers. Sales sees this on the lead.',
+            'Yes, all here') &&
+        mounted) {
+      final ok = await send(context, done: '${t['customer_name']}: saved on the lead',
+          (s) => s.post('/sales/leads/${t['lead_id']}/visit-stages/stage_3',
+              const {'note': 'PO, advance and bank papers confirmed'}));
+      if (ok && mounted) setState(() => _hasAdvance = true);
+    }
   }
 
   @override
@@ -1089,6 +1137,7 @@ class _TicketPageState extends State<_TicketPage> {
       'invoice_done' => _number.text.trim().isNotEmpty && _invoice.text.trim().isNotEmpty,
       _ => next != null,
     };
+    final money = next == null && !_ticketDone(t) ? t['payment_status'] : null;
     return JobPage(
       title: 'Paperwork',
       actions: [
@@ -1109,6 +1158,15 @@ class _TicketPageState extends State<_TicketPage> {
                             'invoiceNumber':
                                 _invoice.text.trim().isEmpty ? null : _invoice.text.trim(),
                           }))),
+        if (money == 'pending')
+          PrimaryButton('Save the payment', icon: Icons.check_rounded,
+              onPressed: _bank.text.trim().isEmpty ? null : () => _pay(t)),
+        if (money == 'payment_received')
+          PrimaryButton('Match with the bank', icon: Icons.check_rounded,
+              onPressed: () => send(context, close: true, done: '${t['customer_name']}: all done',
+                  (s) => s.post('/sales/finance/tickets/${t['id']}/reconcile', const {}))),
+        if (!_hasAdvance && t['lead_status'] == 'finance_handoff' && t['payment_status'] == 'pending')
+          QuietButton('Purchase order and advance are here', () => _advance(t)),
       ],
       children: [
         Padding(
@@ -1129,12 +1187,18 @@ class _TicketPageState extends State<_TicketPage> {
               onChanged: () => setState(() {})),
         if (next == 'invoice_done')
           LabelField('Invoice number', _invoice, capitals: true, onChanged: () => setState(() {})),
+        if (money == 'pending')
+          LabelField('Bank reference number', _bank, capitals: true,
+              help: 'From the bank statement. It shows that the full payment came.',
+              onChanged: () => setState(() {})),
         FactCard([
           ('Value', rupees(numOf(t['deal_value']))),
           ('Dealership', textOf(t['dealership'])),
           ('Sold by', textOf(t['sales_employee_name'])),
           if (at > 0) ('Registration', textOf(t['registration_number'])),
           if (at > 1) ('Invoice', textOf(t['invoice_number'])),
+          if (textOf(t['bank_reference_number']).isNotEmpty)
+            ('Bank reference', textOf(t['bank_reference_number'])),
         ]),
       ],
     );

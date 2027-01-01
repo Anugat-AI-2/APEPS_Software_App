@@ -13,6 +13,7 @@ import '../store.dart';
 import '../tender_words.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'team_pages.dart' show noPeopleYet;
 
 /// Excel lists: many tenders, customers, sales, machines or targets at once.
 class ListsPage extends StatelessWidget {
@@ -44,6 +45,12 @@ class ListsPage extends StatelessWidget {
           if (may('sales.set_targets'))
             LinkRow(Icons.flag_rounded, 'Targets', 'For the whole team, any month',
                 onTap: () => open(context, const RowListPage(RowKind.targets))),
+          if (may('sales.manage_directory'))
+            LinkRow(Icons.groups_rounded, 'Sales team', 'New people, many at once',
+                onTap: () => open(context, const RowListPage(RowKind.team))),
+          if (may('sales.set_targets'))
+            LinkRow(Icons.payments_outlined, 'Incentive steps', 'What each machine sold pays',
+                onTap: () => open(context, const RowListPage(RowKind.steps))),
         ]),
         if (may('sales.manage_tenders') || may('customers.manage_master')) ...[
           const GroupTitle('Tender and customer lists'),
@@ -72,7 +79,7 @@ class ListsPage extends StatelessWidget {
     }
     final file = await SampleScope.of(context).chooseList();
     if (file == null || !context.mounted) return;
-    Json? said;
+    dynamic said;
     final ok = await send(context, (s) async {
       said = await s.post('/sales/${customers ? 'customer' : 'tender'}-imports',
           {'originalFilename': file.name, 'fileContent': base64Encode(file.bytes)}) as Json;
@@ -414,7 +421,14 @@ enum RowKind {
   machines('Machines you sell', '/sales/products/bulk', 'Model, Category, Version',
       'Model and Category are needed. Machines you have already are left alone.'),
   targets('Targets', '/sales/monthly-targets/bulk', 'Employee, Year, Month, Machines, Visits',
-      'Employee can be the employee ID, the email or the full name. Month is 1 to 12.');
+      'Employee can be the employee ID, the email or the full name. Month is 1 to 12.'),
+  team('Sales team', '/sales/team-users/bulk',
+      'Name, Email, Role, Employee ID, Phone, Location, ManagerName',
+      'Name and Email are needed. Role is Sales Manager or Sales Executive. People you have '
+          'already are left alone.'),
+  steps('Incentive steps', '/sales/incentive-tiers',
+      'Label, Min Units, Max Units, Incentive Per Unit (INR)',
+      'Leave Max Units empty on the last line. The steps you have now are replaced.');
 
   const RowKind(this.title, this.path, this.columns, this.about);
   final String title, path, columns, about;
@@ -455,6 +469,27 @@ enum RowKind {
             'visitsTarget': number(const ['visits', 'visit target', 'visits target']),
           }),
         },
+      team => {
+          'name': cellOf(r, const ['name', 'full name', 'employee']),
+          'email': cellOf(r, const ['email', 'email id', 'work email']),
+          'role': switch (cellOf(r, const ['role', 'job'])) {
+            '' => 'sales_executive',
+            final t => t.toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_'),
+          },
+          ...full({
+            'employeeId': cellOf(r, const ['employee id', 'employeeid', 'id']),
+            'phone': cellOf(r, const ['phone', 'mobile', 'mobile number']),
+            'location': cellOf(r, const ['location', 'town', 'place']),
+            'manager': cellOf(r, const ['managername', 'manager name', 'manager']),
+          }),
+        },
+      steps => {
+          'label': cellOf(r, const ['label', 'name', 'step']),
+          'minUnits': number(const ['min units', 'minunits', 'from']),
+          'maxUnits': number(const ['max units', 'maxunits', 'to']),
+          'incentivePerUnit': number(
+              const ['incentive per unit (inr)', 'incentiveperunit', 'incentive per unit', 'incentive']),
+        },
     };
   }
 
@@ -467,7 +502,60 @@ enum RowKind {
             .where((t) => t.isNotEmpty).join(', ')),
         targets => ('${r['employee']}', '${r['month']}/${r['year']}: ${r['unitsTarget'] ?? 'same'} machines, '
             '${r['visitsTarget'] ?? 'same'} visits'),
+        team => ('${r['name']}', [roleName('${r['role']}'), '${r['email']}'].join(', ')),
+        steps => ('${r['label']}', '${r['minUnits']} '
+            '${r['maxUnits'] == null ? 'or more' : 'to ${r['maxUnits']}'} machines, '
+            '${rupees(numOf(r['incentivePerUnit']))} each'),
       };
+
+  /// What the phone can see is wrong, for the lists the server has no trial
+  /// for. [people] are on the sales team now.
+  List<Json> problems(List<Json> rows, List<Json> people) {
+    final found = <Json>[], seen = <String>{};
+    for (final (i, r) in rows.indexed) {
+      void no(String why) => found.add({'row': i + 1, 'message': why});
+      switch (this) {
+        case machines:
+          if (textOf(r['name']).isEmpty) {
+            no('no model');
+          } else if (textOf(r['category']).isEmpty) {
+            no('no category');
+          }
+        case team:
+          final email = '${r['email']}'.toLowerCase(), boss = r.remove('manager') as String?;
+          if (textOf(r['name']).isEmpty) no('no name');
+          if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+            no(email.isEmpty ? 'no email' : '$email is not an email address');
+          } else if (!seen.add(email)) {
+            no('$email is in the file twice');
+          }
+          if (boss != null) {
+            final id = people.where((p) =>
+                '${p['name']}'.toLowerCase() == boss.toLowerCase() ||
+                '${p['email']}'.toLowerCase() == boss.toLowerCase()).firstOrNull?['id'];
+            id == null ? no('nobody on the team is called $boss') : r['managerId'] = id;
+          }
+          r['employeeId'] ??= 'emp-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}$i';
+        case steps:
+          if (textOf(r['label']).isEmpty) no('no label');
+          if (numOf(r['minUnits']) < 1) no('Min Units is a number from 1');
+          if (r['incentivePerUnit'] == null) no('no incentive');
+          if (r['maxUnits'] != null && numOf(r['maxUnits']) < numOf(r['minUnits'])) {
+            no('Max Units is smaller than Min Units');
+          }
+          if (i > 0 && rows[i - 1]['maxUnits'] == null) {
+            no('only the last line may have no Max Units');
+          } else if (i > 0 && numOf(r['minUnits']) <= numOf(rows[i - 1]['maxUnits'])) {
+            no('it starts inside the step before it');
+          }
+        case sales || targets:
+      }
+    }
+    return found;
+  }
+
+  /// The server checks these lists itself before anything is saved.
+  bool get hasTrial => this == sales || this == targets;
 }
 
 class RowListPage extends StatefulWidget {
@@ -489,14 +577,11 @@ class _RowListPageState extends State<RowListPage> {
     final List<Json> rows;
     try {
       rows = [for (final r in readList(file.name, file.bytes)) _kind.send(r)];
-      // The server has no trial for machines, so names are checked here.
-      _said = _kind == RowKind.machines
+      // Some lists have no trial on the server, so they are checked here.
+      _said = !_kind.hasTrial
           ? {
-              'problems': [
-                for (final (i, r) in rows.indexed)
-                  if (textOf(r['name']).isEmpty || textOf(r['category']).isEmpty)
-                    {'row': i + 1, 'message': 'no ${textOf(r['name']).isEmpty ? 'model' : 'category'}'},
-              ],
+              'problems': _kind.problems(rows, _kind == RowKind.team
+                  ? rowsOf(await model.store.get('/sales/team-users')) : const []),
             }
           : await model.store.post(_kind.path, {'rows': rows, 'dryRun': true}) as Json? ?? const {};
     } on ApiProblem catch (e) {
@@ -514,9 +599,16 @@ class _RowListPageState extends State<RowListPage> {
   Future<void> _save() async {
     Json? said;
     final ok = await send(context, close: true, (s) async {
-      said = await s.post(_kind.path, _kind == RowKind.machines
-          ? {'products': _rows}
-          : {'rows': _rows, 'dryRun': false}) as Json?;
+      try {
+        said = await s.post(_kind.path, switch (_kind) {
+          RowKind.machines => {'products': _rows},
+          RowKind.team => {'users': _rows},
+          RowKind.steps => {'tiers': _rows},
+          _ => {'rows': _rows, 'dryRun': false},
+        });
+      } on ApiProblem catch (e) {
+        throw _kind == RowKind.team ? noPeopleYet(e) : e;
+      }
     });
     if (!ok || !mounted) return;
     final n = _rows!.length;
@@ -525,6 +617,9 @@ class _RowListPageState extends State<RowListPage> {
       RowKind.machines => '${said?['created'] ?? n} machines added'
           '${numOf(said?['skipped']) > 0 ? ', ${said!['skipped']} were here already' : ''}',
       RowKind.targets => '${said?['applied'] ?? n} targets saved',
+      RowKind.team => '${peopleText(numOf(said?['created'] ?? n))} added'
+          '${numOf(said?['duplicatesSkipped']) > 0 ? ', ${said!['duplicatesSkipped']} were here already' : ''}',
+      RowKind.steps => 'Incentive saved',
     });
   }
 

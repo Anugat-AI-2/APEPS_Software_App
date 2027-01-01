@@ -441,7 +441,16 @@ class LiveModel extends SampleModel {
   @override
   Future<PdfFile?> choosePdf(String customer) => files();
   @override
-  Future<SitePlace> hereNow() => placeNow();
+  Future<SitePlace> hereNow() async {
+    final here = await placeNow();
+    // Without an answer from the map the point alone still works.
+    return await addressAt(here.latitude, here.longitude) ?? here;
+  }
+
+  @override
+  Future<SitePlace> placeAt(double latitude, double longitude) async =>
+      await addressAt(latitude, longitude) ??
+      (throw const ApiProblem('The map found nothing at that point. Check the numbers, or try again.'));
   @override
   Future<List<SitePlace>> findPlaces(String words) => findOnMap(words);
   @override

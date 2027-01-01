@@ -457,6 +457,12 @@ class SampleAdmin {
         final n = rowsOf(body['rows']).length;
         return {'problems': const [], 'applied': n, 'newSales': n, 'newCustomers': n,
           'existingCustomers': 0, 'alreadyLoaded': 0};
+      case ['sales', 'team-users', 'bulk']:
+        final more = rowsOf(body['users']);
+        people.addAll([
+          for (final r in more) {...r, 'id': r['name'], 'isActive': true, 'lastSeenAt': null},
+        ]);
+        return {'created': more.length, 'duplicatesSkipped': 0};
       case ['sales', 'team-users']:
         final p = <String, dynamic>{...body, 'id': body['name'], 'isActive': true, 'lastSeenAt': null};
         people.add(p);
