@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -243,6 +244,12 @@ class LiveModel extends SampleModel {
   @override
   Future<String?> listen(ValueChanged<String> soFar) => listenOnPhone(soFar);
 
+  final _voice = PhoneVoice();
+  @override
+  Future<bool> readAloud(String text) => _voice.read(text);
+  @override
+  Future<void> stopReading() => _voice.stop();
+
   @override
   void signedInNow() {
     super.signedInNow();
@@ -439,6 +446,8 @@ class LiveModel extends SampleModel {
   Future<List<SitePlace>> findPlaces(String words) => findOnMap(words);
   @override
   Future<PaperFile?> chooseList() => listFromPhone();
+  @override
+  Future<bool> keepFile(String name, Uint8List bytes) => keepOnPhone(name, bytes);
   @override
   Future<PaperFile?> choosePaper(String from, String name) => paperFromPhone(from);
 

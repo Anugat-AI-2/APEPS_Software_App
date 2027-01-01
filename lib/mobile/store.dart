@@ -25,6 +25,9 @@ abstract interface class Store {
   Future<dynamic> put(String path, Json body);
   Future<dynamic> delete(String path);
 
+  /// A file the server makes, such as a blank Excel sheet.
+  Future<Uint8List> file(String path);
+
   /// Asks [place] where to put a file, puts it there and gives back its key.
   Future<String> sendFile(String place, Json ask, String type, Uint8List bytes);
 }

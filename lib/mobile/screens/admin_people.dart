@@ -798,6 +798,8 @@ class _PeopleListPageState extends State<PeopleListPage> {
     if (list == null) {
       return JobPage(title: 'Add from Excel', actions: [
         PrimaryButton('Choose the file', icon: Icons.upload_file_rounded, onPressed: _choose),
+        QuietButton('Get the blank sheet', () => keepSheet(context, 'people.xlsx',
+            (s) => s.file('/admin/users/imports/template'))),
       ], children: const [
         Notice(Icons.info_outline_rounded,
             'One person on each line. The first line needs these names: Employee ID, Name, Email, '

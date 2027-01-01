@@ -156,10 +156,36 @@ class _AssistantPageState extends State<AssistantPage> {
   final _text = TextEditingController(), _scroll = ScrollController();
   final _said = <_Said>[];
   final _settled = <String, String>{};
-  bool _thinking = false, _hearing = false;
+  bool _thinking = false, _hearing = false, _aloud = false;
+
+  /// The answer being read aloud now.
+  _Said? _reading;
+  SampleModel? _model;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _model = SampleScope.of(context);
+  }
+
+  Future<void> _read(_Said s) async {
+    if (_reading == s) return _quiet();
+    setState(() => _reading = s);
+    final ok = await _model!.readAloud(s.text.replaceAll(RegExp(r'[*#`_]'), ''));
+    if (!mounted || _reading != s) return;
+    setState(() => _reading = null);
+    if (!ok) showNote(context, 'This phone has no voice to read with. Add one in its settings.');
+  }
+
+  void _quiet() {
+    if (_reading == null) return;
+    setState(() => _reading = null);
+    _model!.stopReading();
+  }
 
   @override
   void dispose() {
+    if (_reading != null) _model?.stopReading();
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -190,18 +216,21 @@ class _AssistantPageState extends State<AssistantPage> {
         {'who': s.mine ? 'me' : 'ai', 'text': s.text},
     ];
     _text.clear();
+    _quiet();
     setState(() {
       _said.add(_Said(true, question.trim()));
       _thinking = true;
     });
     _down();
     _Said answer;
+    var good = false;
     try {
       final a = await store.post('/assistant/chat', {
         'message': question.trim(), 'history': before, 'context': {'path': '/'},
       });
       answer = _Said(false, '${a['reply']}', source: textOf(a['source']),
           actions: rowsOf(a['actions']));
+      good = a['blocked'] != true;
     } on ApiProblem catch (e) {
       answer = _Said(false, e.text);
     }
@@ -211,9 +240,11 @@ class _AssistantPageState extends State<AssistantPage> {
       _thinking = false;
     });
     _down();
+    if (_aloud && good) _read(answer);
   }
 
   Future<void> _speak() async {
+    _quiet();
     setState(() => _hearing = true);
     final heard = await SampleScope.of(context).listen((t) => _text.text = t);
     if (!mounted) return;
@@ -242,12 +273,24 @@ class _AssistantPageState extends State<AssistantPage> {
           surfaceTintColor: Colors.transparent,
           title: const Text('Ask APEPS', style: AppText.section),
           actions: [
+            IconButton(
+                tooltip: _aloud ? 'Stop reading answers aloud' : 'Read answers aloud',
+                icon: Icon(_aloud ? Icons.volume_up_rounded : Icons.volume_off_outlined),
+                onPressed: () {
+                  setState(() => _aloud = !_aloud);
+                  if (!_aloud) _quiet();
+                  showNote(context, _aloud
+                      ? 'New answers are read aloud' : 'Answers are not read aloud');
+                }),
             if (_said.isNotEmpty)
               IconButton(tooltip: 'Start again', icon: const Icon(Icons.edit_square),
-                  onPressed: _thinking ? null : () => setState(() {
-                    _said.clear();
-                    _settled.clear();
-                  })),
+                  onPressed: _thinking ? null : () {
+                    _quiet();
+                    setState(() {
+                      _said.clear();
+                      _settled.clear();
+                    });
+                  }),
             TextButton(onPressed: () => open(context, const AskPersonPage()),
                 child: const Text('Ask a person')),
           ]),
@@ -273,7 +316,8 @@ class _AssistantPageState extends State<AssistantPage> {
                               onTap: () => _ask(i)),
                       ]),
                     ],
-                    for (final s in _said) _Bubble(s, settled: _settled, onSettle: _settle),
+                    for (final s in _said) _Bubble(s, settled: _settled, onSettle: _settle,
+                        reading: _reading == s, onRead: () => _read(s)),
                     if (_thinking)
                       const Padding(
                           padding: EdgeInsets.all(12),
@@ -314,8 +358,11 @@ class _AssistantPageState extends State<AssistantPage> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble(this.said, {required this.settled, required this.onSettle});
+  const _Bubble(this.said, {required this.settled, required this.onSettle,
+      required this.reading, required this.onRead});
   final _Said said;
+  final bool reading;
+  final VoidCallback onRead;
   final Map<String, String> settled;
   final void Function(Json action, bool yes) onSettle;
   @override
@@ -331,13 +378,17 @@ class _Bubble extends StatelessWidget {
             SelectableText(said.text.replaceAll('**', ''),
                 style: AppText.body.copyWith(color: said.mine ? Colors.white : AppColors.ink)),
             if (!said.mine)
-              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+              Wrap(children: [TextButton.icon(
+                  onPressed: onRead,
+                  icon: Icon(reading ? Icons.stop_rounded : Icons.volume_up_outlined, size: 18),
+                  label: Text(reading ? 'Stop' : 'Read aloud')),
+                TextButton.icon(
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: said.text.replaceAll('**', '')));
                     showNote(context, 'Copied');
                   },
                   icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: const Text('Copy'))),
+                  label: const Text('Copy'))]),
             for (final a in said.actions) ...[
               const Divider(height: 22),
               Text('${a['summary']}', style: AppText.row),

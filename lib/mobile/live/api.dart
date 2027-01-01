@@ -44,7 +44,15 @@ class Api implements Store {
   @override
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
-  Future<dynamic> _send(String method, String path,
+  @override
+  Future<Uint8List> file(String path) async => (await _ask('GET', path)).bodyBytes;
+
+  Future<dynamic> _send(String method, String path, [Map<String, Object?>? body]) async {
+    final text = utf8.decode((await _ask(method, path, body)).bodyBytes);
+    return text.isEmpty ? null : jsonDecode(text);
+  }
+
+  Future<http.Response> _ask(String method, String path,
       [Map<String, Object?>? body]) async {
     final ask = http.Request(method, Uri.parse('$server$path'))
       ..headers.addAll({
@@ -67,10 +75,9 @@ class Api implements Store {
     } on Exception {
       throw const ApiProblem(noConnection);
     }
-    final text = utf8.decode(answer.bodyBytes);
-    if (answer.statusCode < 300) return text.isEmpty ? null : jsonDecode(text);
+    if (answer.statusCode < 300) return answer;
     if (answer.statusCode == 401) onSignedOut?.call();
-    throw ApiProblem(_why(answer.statusCode, text), answer.statusCode);
+    throw ApiProblem(_why(answer.statusCode, utf8.decode(answer.bodyBytes, allowMalformed: true)), answer.statusCode);
   }
 
   static final _id = RegExp(r"\s*'?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'?");

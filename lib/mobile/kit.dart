@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -114,6 +117,25 @@ Future<T?> open<T>(BuildContext context, Widget page) =>
     Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
 
 /// Asks once before something that is hard to take back.
+/// Keeps a blank sheet on the phone, to fill in with Excel.
+Future<void> keepSheet(
+    BuildContext context, String name, Future<Uint8List> Function(Store) make) async {
+  final model = SampleScope.of(context);
+  try {
+    final sheet = await make(model.store);
+    final kept = await model.keepFile(name, sheet);
+    if (kept && context.mounted) showNote(context, 'Saved as $name. Fill it in with Excel.');
+  } on ApiProblem catch (e) {
+    if (context.mounted) showNote(context, e.text);
+  } catch (_) {
+    if (context.mounted) showNote(context, 'This phone could not save the sheet.');
+  }
+}
+
+/// Only the names on the first line.
+Future<Uint8List> Function(Store) blankSheet(String columns) =>
+    (_) async => utf8.encode('${columns.replaceAll(', ', ',')}\n');
+
 Future<bool> sure(BuildContext context, String title, String text, String button) async =>
     await showModalBottomSheet<bool>(
         context: context,

@@ -678,6 +678,23 @@ class _CustomersPageState extends State<CustomersPage> {
     Sieve<Json>('Last bought', (c) => [textOf(c['lastInvoiceDate']).split('-').first]),
     Sieve<Json>('Money spent', (c) => [moneyStep(numOf(c['totalAmount']))], order: moneySteps),
   ];
+  Future<void> _fromTenders(BuildContext context) async {
+    if (!await sure(context, 'Add customers from tenders?',
+            'Every builder marked as our customer in the tenders is added to this list. '
+                'Nobody is added twice.', 'Add them') ||
+        !context.mounted) {
+      return;
+    }
+    Json? said;
+    final ok = await send(context, (s) async =>
+        said = await s.post('/sales/customers/seed-from-tenders') as Json);
+    if (!ok || !context.mounted) return;
+    final n = numOf(said!['created']);
+    showNote(context, n == 0
+        ? 'Nobody new. They are all in the list already.'
+        : '$n new ${n == 1 ? 'customer' : 'customers'} added');
+  }
+
   @override
   Widget build(BuildContext context) => CompactPage(
         title: 'Customers',
@@ -692,6 +709,13 @@ class _CustomersPageState extends State<CustomersPage> {
               hint: 'Find a customer, place or machine',
               onChanged: (q) => setState(() => _query = q)),
           const SizedBox(height: 10),
+          if (SampleScope.of(context).may('customers.manage_master')) ...[
+            RowGroup(children: [
+              LinkRow(Icons.sync_rounded, 'Add customers from tenders',
+                  'All tenders marked as our customer, at once', onTap: () => _fromTenders(context)),
+            ]),
+            const SizedBox(height: 10),
+          ],
           Loaded(
               load: (s) async => rowsOf(await s.get('/sales/customer-directory')),
               builder: (context, all) {
