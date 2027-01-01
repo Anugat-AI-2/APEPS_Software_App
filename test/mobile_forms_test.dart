@@ -4,14 +4,19 @@ import 'package:apeps/mobile/components.dart';
 import 'package:apeps/mobile/kit.dart' show blankSheet, open;
 import 'package:apeps/mobile/lead_widgets.dart';
 import 'package:apeps/mobile/live/device.dart' show PhoneVoice;
+import 'package:apeps/mobile/live/places.dart';
+import 'package:apeps/mobile/place_field.dart';
 import 'package:apeps/mobile/roles.dart';
 import 'package:apeps/mobile/sample_data.dart';
 import 'package:apeps/mobile/sample_store.dart';
+import 'package:apeps/mobile/screens/leave_pages.dart';
 import 'package:apeps/mobile/screens/list_pages.dart';
 import 'package:apeps/mobile/store.dart';
 import 'package:apeps/mobile/work.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'mobile_samples_helpers.dart';
 
@@ -168,6 +173,60 @@ void main() {
       await tap(t, find.text('Add customers from tenders'));
       await tap(t, find.text('Add them'));
       expect(find.text('2 new customers added'), findsOneWidget);
+    });
+
+    testWidgets('a deal gets its papers, the advance and the payment on $name', (t) async {
+      final m = await start(t, AppRole.finance, size, scale);
+      await go(t, m, AppPage.paperwork);
+      Future<Json> first(String payment) async => rowsOf(await m.store.get('/sales/finance/tickets'))
+          .firstWhere((t) => t['payment_status'] == payment);
+      final who = '${(await first('pending'))['customer_name']}';
+      await tap(t, find.text(who));
+      await tap(t, find.text('Purchase order and advance are here').hitTestable());
+      await tap(t, find.text('Yes, all here'));
+      expect(find.text('Purchase order and advance are here'), findsNothing);
+      await write(t, 'Registration number', 'JH01AB1234');
+      await tap(t, find.text('Save the registration').hitTestable());
+      await tap(t, find.text(who));
+      await write(t, 'Invoice number', 'INV-7');
+      await tap(t, find.text('Save the invoice').hitTestable());
+      await tap(t, find.text(who));
+      await tap(t, find.text('Everything is done').hitTestable());
+      expect(find.textContaining('Waiting for the payment'), findsOneWidget);
+      await tap(t, find.text(who));
+      await write(t, 'Bank reference number', 'UTR-9');
+      await tap(t, find.text('Save the payment').hitTestable());
+      expect(find.text('$who: paid and matched'), findsOneWidget);
+      final now = await first('reconciled');
+      expect(now['customer_name'], who);
+      expect(now['bank_reference_number'], 'UTR-9');
+    });
+
+    testWidgets('a place from GPS numbers on $name', (t) async {
+      final m = await start(t, AppRole.salesManager, size, scale);
+      await t.pumpAndSettle();
+      SitePlace? got;
+      final at = t.element(find.byType(Scaffold).first);
+      pickPlace(at).then((p) => got = p);
+      await t.pumpAndSettle();
+      await write(t, 'Or write the GPS numbers', 'Ranchi');
+      await tap(t, find.text('Use these numbers'));
+      expect(find.textContaining('Write two numbers with a comma'), findsOneWidget);
+      await write(t, 'Or write the GPS numbers', '23.3441, 85.3096');
+      await tap(t, find.text('Use these numbers'));
+      expect((got?.latitude, got?.longitude, got?.pin), (23.3441, 85.3096, '834008'));
+      expect(m.toString(), isNotEmpty);
+    });
+
+    testWidgets('a paper HR has not checked can be taken back on $name', (t) async {
+      final m = await start(t, AppRole.salesManager, size, scale);
+      await m.store.post('/hr/onboarding/documents',
+          {'docType': 'pan', 'objectKey': 'k', 'fileName': 'pan.jpg'});
+      open(t.element(find.byType(Scaffold).first), MyPapersPage(onHelp: () {}));
+      await t.pumpAndSettle();
+      await tap(t, find.text('HR is checking it. Tap to take it back'));
+      await tap(t, find.text('Take it back'));
+      expect(rowsOf(await m.store.get('/hr/onboarding/documents')), isEmpty);
     });
 
     testWidgets('a blank sheet is kept on the phone on $name', (t) async {
@@ -356,5 +415,44 @@ void main() {
     await tap(t, find.text('Plan for 7 months'));
     expect(find.text('Whole team'), findsOneWidget);
     expect(find.text('35 in all'), findsWidgets);
+  });
+
+  test('people and incentive steps from a file are checked before they are sent', () {
+    final people = [
+      for (final r in const [
+        {'name': 'Asha', 'email': 'a@test.in', 'role': 'Sales Manager', 'managername': 'boss one'},
+        {'name': '', 'email': 'a@test.in', 'managername': 'Nobody'},
+      ]) RowKind.team.send(r),
+    ];
+    final wrong = RowKind.team.problems(people, [{'id': 'b1', 'name': 'Boss One', 'email': 'b@test.in'}]);
+    expect(people.first, containsPair('role', 'sales_manager'));
+    expect(people.first, containsPair('managerId', 'b1'));
+    expect(people.first['employeeId'], isNot(people.last['employeeId']));
+    expect(wrong.map((w) => w['message']),
+        ['no name', 'a@test.in is in the file twice', 'nobody on the team is called Nobody']);
+
+    List<Json> steps(List<(String, String)> of) => [
+          for (final (from, to) in of)
+            RowKind.steps.send({'label': 'x', 'min units': from, 'max units': to,
+              'incentive per unit (inr)': '5,000'}),
+        ];
+    final good = steps([('1', '2'), ('3', '')]);
+    expect(RowKind.steps.problems(good, const []), isEmpty);
+    expect(good.first['incentivePerUnit'], 5000);
+    expect(RowKind.steps.problems(steps([('1', '3'), ('3', '')]), const []), hasLength(1));
+    expect(RowKind.steps.problems(steps([('1', ''), ('3', '')]), const []), hasLength(1));
+  });
+
+  test('GPS numbers and the address of a point', () async {
+    expect(pointIn('23.3441, 85.3096'), (23.3441, 85.3096));
+    expect(pointIn('85.3, 23.3'), isNull);
+    expect(pointIn('Ranchi'), isNull);
+    MockClient says(String state) => MockClient((_) async => http.Response(
+        '{"display_name": "Kanke Road, Ranchi, $state, India", "address": {"road": "Kanke Road", '
+        '"city": "Ranchi", "state_district": "Ranchi District", "state": "$state", "postcode": "834 008"}}', 200));
+    final p = await addressAt(23.3, 85.3, web: says('Jharkhand'));
+    expect((p?.street, p?.town, p?.district, p?.pin), ('Kanke Road', 'Ranchi', 'Ranchi', '834008'));
+    expect(addressAt(22.5, 88.3, web: says('West Bengal')), throwsA(isA<ApiProblem>()));
+    expect(await addressAt(23.3, 85.3, web: MockClient((_) async => http.Response('no', 500))), isNull);
   });
 }

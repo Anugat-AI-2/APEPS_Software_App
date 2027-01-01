@@ -221,8 +221,8 @@ class PdfFile {
 /// A point on the map, with what is known about it.
 class SitePlace {
   const SitePlace(this.name, this.latitude, this.longitude,
-      {this.town = '', this.district = '', this.pin = ''});
-  final String name, town, district, pin;
+      {this.town = '', this.district = '', this.pin = '', this.street = '', this.area = ''});
+  final String name, town, district, pin, street, area;
   final double latitude, longitude;
 }
 
@@ -455,6 +455,9 @@ class SampleModel extends ChangeNotifier {
   /// Both throw an ApiProblem with words to show.
   Future<SitePlace> hereNow() async =>
       const SitePlace('Where you are now', 23.3441, 85.3096);
+  Future<SitePlace> placeAt(double latitude, double longitude) async =>
+      SitePlace('Kanke Road, Ranchi', latitude, longitude, street: 'Kanke Road',
+          area: 'Morabadi', town: 'Ranchi', district: 'Ranchi', pin: '834008');
   Future<List<SitePlace>> findPlaces(String words) async => [
         SitePlace('$words, Ranchi', 23.16, 85.59,
             town: words, district: 'Ranchi', pin: '835204'),

@@ -317,6 +317,8 @@ class _AddLeadPageState extends State<AddLeadPage> {
               if (p == null) return;
               setState(() {
                 _place = p;
+                if (p.street.isNotEmpty) _address.text = p.street;
+                if (p.area.isNotEmpty) _area.text = p.area;
                 if (p.town.isNotEmpty) _town.text = p.town;
                 if (p.pin.isNotEmpty) _pin.text = p.pin;
                 _district = _known(p.district) ?? _district;

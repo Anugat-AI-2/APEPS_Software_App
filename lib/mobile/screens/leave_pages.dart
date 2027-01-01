@@ -705,8 +705,10 @@ class MyPapersPage extends StatelessWidget {
                             'verified' => 'HR checked it',
                             'rejected' => 'Sent back: ${textOf(d!['rejectionReason'])}',
                             null => e.value.$3,
-                            _ => 'HR is checking it',
+                            _ => 'HR is checking it. Tap to take it back',
                           },
+                          onTap: d?['status'] != 'uploaded'
+                              ? null : () => _takeBack(context, '${d!['id']}', e.value.$1),
                           trailing: d?['status'] == 'verified'
                               ? const Padding(
                                   padding: EdgeInsets.all(11),
@@ -717,6 +719,14 @@ class MyPapersPage extends StatelessWidget {
               }),
         ],
       );
+
+  Future<void> _takeBack(BuildContext context, String id, String name) async {
+    if (await sure(context, 'Take your $name back?',
+            'HR will not see it any more. You can add it again.', 'Take it back') &&
+        context.mounted) {
+      await send(context, done: '$name taken back', (s) => s.delete('/hr/onboarding/documents/$id'));
+    }
+  }
 
   Future<void> _add(BuildContext context, String kind, String name) async {
     final how = await pickOne(context, 'Add your $name', [

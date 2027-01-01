@@ -128,7 +128,8 @@ class SampleStore implements Store {
         'lead_assigned_to': null};
   late final _papers = <Json>[
     for (final d in model.deals)
-      {'id': d.customer, 'customer_name': d.customer, 'dealership': d.dealership,
+      {'id': d.customer, 'lead_id': d.customer, 'lead_status': 'finance_handoff',
+        'bank_reference_number': null, 'closed_at': null, 'customer_name': d.customer, 'dealership': d.dealership,
         'deal_value': '${d.price}', 'paperwork_status': 'pending', 'registration_number': null,
         'invoice_number': null, 'payment_status': d.received >= d.price && d.price > 0
             ? 'payment_received' : 'pending', 'sales_employee_name': d.by},
@@ -463,6 +464,16 @@ class SampleStore implements Store {
           'registration_number': body['registrationNumber'],
           'invoice_number': body['invoiceNumber'],
         });
+      case ['sales', 'finance', 'tickets', final id, 'payment']:
+        _papers.firstWhere((p) => p['id'] == id).addAll({
+          'payment_status': 'payment_received',
+          'bank_reference_number': body['bankReferenceNumber'],
+        });
+      case ['sales', 'finance', 'tickets', final id, 'reconcile']:
+        _papers.firstWhere((p) => p['id'] == id)
+            .addAll({'payment_status': 'reconciled', 'closed_at': _ago(0)});
+      case ['sales', 'leads', _, 'visit-stages', _]:
+        break;
       case ['hr', 'leave-types', 'entitlement']:
         _leaveTypes.firstWhere((t) => t['code'] == body['leaveTypeCode'])['annualEntitlement'] =
             body['annualEntitlement'];

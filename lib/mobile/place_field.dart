@@ -4,6 +4,7 @@ import 'compact.dart';
 import 'components.dart';
 import 'job_widgets.dart';
 import 'kit.dart';
+import 'live/places.dart' show pointIn;
 import 'sample_data.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -24,7 +25,7 @@ class _PlaceSheet extends StatefulWidget {
 }
 
 class _PlaceSheetState extends State<_PlaceSheet> {
-  final _words = TextEditingController();
+  final _words = TextEditingController(), _point = TextEditingController();
   List<SitePlace>? _found;
   String? _wrong;
   bool _busy = false;
@@ -32,6 +33,7 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   @override
   void dispose() {
     _words.dispose();
+    _point.dispose();
     super.dispose();
   }
 
@@ -51,6 +53,18 @@ class _PlaceSheetState extends State<_PlaceSheet> {
   Future<void> _search() => _words.text.trim().length < 3
       ? Future.value()
       : _do((m) async => _found = await m.findPlaces(_words.text.trim()));
+
+  Future<void> _fromNumbers() {
+    final at = pointIn(_point.text);
+    if (at == null) {
+      setState(() => _wrong = 'Write two numbers with a comma, like 23.3441, 85.3096.');
+      return Future.value();
+    }
+    return _do((m) async {
+      final place = await m.placeAt(at.$1, at.$2);
+      if (mounted) Navigator.of(context).pop(place);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +90,11 @@ class _PlaceSheetState extends State<_PlaceSheet> {
             onChanged: () => setState(() {})),
         SmallButton('Search the map', soft: true,
             onPressed: () => _busy ? null : _search()),
+        const SizedBox(height: 16),
+        LabelField('Or write the GPS numbers', _point, hint: '23.3441, 85.3096',
+            onChanged: () => setState(() {})),
+        SmallButton('Use these numbers', soft: true,
+            onPressed: () => _busy ? null : _fromNumbers()),
         const SizedBox(height: 12),
         if (_busy) const Center(child: CircularProgressIndicator()),
         if (_wrong case final wrong?) Notice(Icons.error_outline_rounded, wrong, tone: Tone.red),

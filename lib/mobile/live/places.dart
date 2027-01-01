@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import '../sample_data.dart';
@@ -37,4 +38,48 @@ Future<List<SitePlace>> findOnMap(String words, {http.Client? web}) async {
   } finally {
     if (web == null) client.close();
   }
+}
+
+/// The address of a point, from the same map the website asks. Only the point
+/// is sent. Null when the map has nothing there or does not answer.
+Future<SitePlace?> addressAt(double latitude, double longitude, {http.Client? web}) async {
+  final client = web ?? http.Client();
+  final Map<String, dynamic> found;
+  try {
+    final answer = await client
+        .get(Uri.https('nominatim.openstreetmap.org', '/reverse', {
+          'format': 'jsonv2', 'zoom': '18', 'addressdetails': '1', 'accept-language': 'en',
+          'lat': '$latitude', 'lon': '$longitude',
+        }), headers: kIsWeb ? null : const {'User-Agent': 'phone-app/1.0'})
+        .timeout(const Duration(seconds: 12));
+    found = jsonDecode(utf8.decode(answer.bodyBytes)) as Map<String, dynamic>;
+  } catch (_) {
+    return null;
+  } finally {
+    if (web == null) client.close();
+  }
+  if (textOf(found['display_name']).isEmpty) return null;
+  final a = found['address'] as Map? ?? const {};
+  String first(List<String> names) =>
+      names.map((n) => textOf(a[n])).firstWhere((t) => t.isNotEmpty, orElse: () => '');
+  if (first(['state']) != 'Jharkhand') {
+    throw const ApiProblem('That point is outside Jharkhand. Check the numbers.');
+  }
+  final pin = first(['postcode']).replaceAll(' ', '');
+  return SitePlace(
+      textOf(found['display_name']).replaceFirst(RegExp(r',\s*India$'), ''), latitude, longitude,
+      street: [textOf(a['house_number']), textOf(a['road'])].where((t) => t.isNotEmpty).join(' '),
+      area: first(['neighbourhood', 'suburb', 'hamlet', 'village']),
+      town: first(['city', 'town', 'village']),
+      district: first(['state_district', 'county'])
+          .replaceFirst(RegExp(r'\s+district$', caseSensitive: false), ''),
+      pin: RegExp(r'^\d{6}$').hasMatch(pin) ? pin : '');
+}
+
+/// "23.3441, 85.3096" as latitude and longitude inside India.
+(double, double)? pointIn(String text) {
+  final m = RegExp(r'^\s*(\d{1,2}(?:\.\d+)?)\s*[, ]\s*(\d{1,3}(?:\.\d+)?)\s*$').firstMatch(text);
+  if (m == null) return null;
+  final lat = double.parse(m[1]!), lon = double.parse(m[2]!);
+  return lat >= 6 && lat <= 37 && lon >= 68 && lon <= 98 ? (lat, lon) : null;
 }
